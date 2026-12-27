@@ -11,7 +11,7 @@ public final class LichessLoginActivity extends Activity {
     private LichessLoginScreen screen;
 
     /** Opens the login page: its own screen on a normal install, a dialog on a root mount. */
-    static boolean show(Activity context) {
+    public static boolean show(Activity context) {
         if (context == null) return false;
         try {
             context.startActivity(new Intent(context, LichessLoginActivity.class));

@@ -8,21 +8,32 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.webkit.CookieManager;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import org.json.JSONObject;
+
 import app.noam.extension.chesscom.Features;
 import app.noam.extension.chesscom.Utils;
+import app.noam.extension.chesscom.gamereview.LichessSession;
+import app.noam.extension.chesscom.misc.Network;
 import app.noam.extension.chesscom.settings.MorpheSettingsActivity;
+import app.noam.extension.chesscom.settings.Strings;
 import kotlin.jvm.functions.Function0;
 
 /**
@@ -42,6 +53,14 @@ public final class LichessPuzzles {
     private static final String SOLVED = "lichess_puzzle_solved";
     private static final String FAILED = "lichess_puzzle_failed";
     private static final String HISTORY = "lichess_puzzle_history";
+    private static final String SYNC_SOURCE = "lichess_puzzle_sync_source";
+    private static final String SYNC_CATEGORY = "lichess_puzzle_sync_category";
+    private static final String SYNC_USER_LICHESS = "lichess_puzzle_sync_user_lichess";
+    private static final String SYNC_NOTE = "lichess_puzzle_sync_note";
+    private static final String CHESS_SESSION_PREFS = "com.chess.app.session_preferences";
+    private static final String CHESS_PREF_USERNAME = "pref_username";
+    public static final int SOURCE_LICHESS = 0, SOURCE_CHESSCOM = 1;
+    public static final int CAT_PUZZLE = 0, CAT_RAPID = 1, CAT_BLITZ = 2;
     private static final int HISTORY_LIMIT = 20;
     /** The settings row type; its enum constants say which row it is. */
     private static final String SETTING_TYPE = "com.chess.features.puzzles.rated.api.PuzzleSettingType";
@@ -987,10 +1006,11 @@ public final class LichessPuzzles {
 
     /** Starts the rating over, as a new Lichess account would, so it is worked out again. */
     public static void resetRating() {
+        syncError = null;
         SharedPreferences preferences = Features.preferences();
         if (preferences == null) return;
         preferences.edit().remove(RATING).remove(DEVIATION).remove(VOLATILITY).remove(SOLVED).remove(FAILED)
-            .remove(HISTORY).apply();
+            .remove(HISTORY).remove(SYNC_NOTE).apply();
     }
 
     /** The rating puzzles are chosen near: a chosen one, or 0 for the player's own. */
@@ -1028,6 +1048,8 @@ public final class LichessPuzzles {
     /** A download in progress: 0..100, -1 while its size is unknown, or null when none is. */
     private static volatile Integer downloading;
     private static volatile boolean deleting;
+    private static volatile boolean syncingElo;
+    private static volatile String syncError;
     /** The puzzles on the phone and how many of them are solved, or null until counted again. */
     private static volatile int[] counts;
     private static volatile boolean counting;
@@ -1046,6 +1068,209 @@ public final class LichessPuzzles {
 
     public static boolean deleting() {
         return deleting;
+    }
+
+    public static boolean syncingElo() {
+        return syncingElo;
+    }
+
+    public static int syncSource() {
+        SharedPreferences p = Features.preferences();
+        return p == null ? SOURCE_LICHESS : p.getInt(SYNC_SOURCE, SOURCE_LICHESS);
+    }
+
+    public static void setSyncSource(int source) {
+        syncError = null;
+        SharedPreferences p = Features.preferences();
+        if (p != null) p.edit().putInt(SYNC_SOURCE, source == SOURCE_CHESSCOM ? SOURCE_CHESSCOM : SOURCE_LICHESS).apply();
+    }
+
+    public static int syncCategory() {
+        SharedPreferences p = Features.preferences();
+        return p == null ? CAT_PUZZLE : p.getInt(SYNC_CATEGORY, CAT_PUZZLE);
+    }
+
+    public static void setSyncCategory(int cat) {
+        syncError = null;
+        SharedPreferences p = Features.preferences();
+        if (p != null) p.edit().putInt(SYNC_CATEGORY, Math.max(CAT_PUZZLE, Math.min(CAT_BLITZ, cat))).apply();
+    }
+
+    public static String syncUsername(int source) {
+        if (source == SOURCE_CHESSCOM) return chessComAccount();
+        SharedPreferences p = Features.preferences();
+        String saved = p == null ? "" : p.getString(SYNC_USER_LICHESS, "");
+        return saved.isEmpty() ? LichessSession.loggedInUser() : saved;
+    }
+
+    /** Reads the signed-in Chess.com username directly from Chess.com's session preferences. */
+    public static String chessComAccount() {
+        Context ctx = Utils.context();
+        if (ctx == null) return "";
+        try {
+            String u = ctx.getSharedPreferences(CHESS_SESSION_PREFS, Context.MODE_PRIVATE)
+                .getString(CHESS_PREF_USERNAME, "");
+            return u == null ? "" : u.trim();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static String lichessAccount() {
+        return LichessSession.loggedInUser();
+    }
+
+    public static void loginLichess(Activity activity, Runnable onDone) {
+        LichessSession.openLogin(activity, () -> {
+            String u = LichessSession.loggedInUser();
+            if (!u.isEmpty()) {
+                setSyncUsername(SOURCE_LICHESS, u);
+                syncElo(SOURCE_LICHESS, syncCategory(), u, onDone);
+            } else if (onDone != null) {
+                onDone.run();
+            }
+        });
+    }
+
+    public static void logoutLichess(Runnable onDone) {
+        syncError = null;
+        LichessSession.logOut();
+        setSyncUsername(SOURCE_LICHESS, "");
+        SharedPreferences p = Features.preferences();
+        if (p != null) p.edit().remove(SYNC_NOTE).apply();
+        if (onDone != null) MAIN.post(onDone);
+    }
+
+    public static void setSyncUsername(int source, String username) {
+        if (source == SOURCE_CHESSCOM) return;
+        SharedPreferences p = Features.preferences();
+        if (p != null) p.edit().putString(SYNC_USER_LICHESS, username == null ? "" : username.trim()).apply();
+    }
+
+    public static String syncStatusText() {
+        if (syncingElo) return Strings.t("Syncing Elo…");
+        if (syncError != null && !syncError.isEmpty()) return syncError;
+        SharedPreferences p = Features.preferences();
+        return p == null ? "" : p.getString(SYNC_NOTE, "");
+    }
+
+    /** Pulls Puzzle/Rapid/Blitz Elo from Lichess or Chess.com public API into local puzzle rating. */
+    public static void syncElo(int source, int category, String rawUser, Runnable onDone) {
+        if (syncingElo) return;
+        String user = source == SOURCE_CHESSCOM ? chessComAccount() : (rawUser == null ? "" : rawUser.trim());
+        setSyncSource(source);
+        setSyncCategory(category);
+        if (source == SOURCE_LICHESS) setSyncUsername(source, user);
+        if (user.isEmpty()) {
+            syncError = Strings.t(source == SOURCE_CHESSCOM ? "Log in to Chess.com first" : "Enter a username");
+            if (onDone != null) MAIN.post(onDone);
+            return;
+        }
+        if (!user.matches("[A-Za-z0-9_-]{2,40}")) {
+            syncError = Strings.t("Invalid username");
+            if (onDone != null) MAIN.post(onDone);
+            return;
+        }
+        syncingElo = true;
+        syncError = null;
+        if (onDone != null) MAIN.post(onDone);
+
+        Thread worker = new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String url = source == SOURCE_CHESSCOM
+                    ? "https://api.chess.com/pub/player/" + user.toLowerCase(Locale.ROOT) + "/stats"
+                    : "https://lichess.org/api/user/" + user;
+                conn = Network.openConnection(url);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("User-Agent", "ShowshinPatches/1.22");
+                if (source == SOURCE_LICHESS) {
+                    String cookies = CookieManager.getInstance().getCookie(LichessSession.ORIGIN);
+                    if (cookies != null && !cookies.isEmpty()) conn.setRequestProperty("Cookie", cookies);
+                }
+                int code = conn.getResponseCode();
+                if (code == 404) {
+                    syncError = Strings.t("User not found");
+                } else if (code == 429) {
+                    syncError = Strings.t("Rate limited — try again shortly");
+                } else if (code != 200) {
+                    syncError = Strings.t("Sync failed") + " (HTTP " + code + ")";
+                } else {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                    }
+                    int[] parsed = parseSyncedRating(source, category, sb.toString());
+                    if (parsed == null) {
+                        syncError = Strings.t("No rating found for this mode");
+                    } else {
+                        int elo = parsed[0];
+                        double rd = parsed[1];
+                        save(new Glicko(elo, rd, 0.06));
+                        record(elo);
+                        setTargetRating(0);
+                        String srcName = source == SOURCE_CHESSCOM ? "Chess.com" : "Lichess";
+                        String catName = category == CAT_PUZZLE ? Strings.t("Puzzle")
+                            : (category == CAT_RAPID ? Strings.t("Rapid") : Strings.t("Blitz"));
+                        String note = Strings.t("Synced") + ": " + elo + " (" + srcName + " · " + catName + ")";
+                        SharedPreferences p = Features.preferences();
+                        if (p != null) p.edit().putString(SYNC_NOTE, note).apply();
+                        syncError = null;
+                    }
+                }
+            } catch (Throwable t) {
+                Utils.logError("Lichess puzzle Elo sync", t);
+                syncError = Strings.t("Sync failed");
+            } finally {
+                if (conn != null) conn.disconnect();
+                syncingElo = false;
+                if (onDone != null) MAIN.post(onDone);
+            }
+        }, "LichessEloSync");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /** Parses {rating, rd} from Lichess /api/user or Chess.com /pub/player/.../stats JSON. */
+    static int[] parseSyncedRating(int source, int category, String body) throws Exception {
+        JSONObject root = new JSONObject(body);
+        int rating = 0;
+        int rd = 80;
+        if (source == SOURCE_CHESSCOM) {
+            if (category == CAT_PUZZLE) {
+                // shortcut: Chess.com's public /stats API only exposes tactics.highest/lowest (no current tactics.last), switch if Chess.com adds tactics.last.
+                JSONObject tac = root.optJSONObject("tactics");
+                if (tac != null) {
+                    JSONObject best = tac.optJSONObject("highest");
+                    if (best != null) rating = best.optInt("rating", 0);
+                    if (rating <= 0) {
+                        JSONObject low = tac.optJSONObject("lowest");
+                        if (low != null) rating = low.optInt("rating", 0);
+                    }
+                }
+            } else {
+                JSONObject perf = root.optJSONObject(category == CAT_RAPID ? "chess_rapid" : "chess_blitz");
+                JSONObject last = perf == null ? null : perf.optJSONObject("last");
+                if (last != null) {
+                    rating = last.optInt("rating", 0);
+                    rd = last.optInt("rd", 80);
+                }
+            }
+        } else {
+            JSONObject perfs = root.optJSONObject("perfs");
+            String key = category == CAT_PUZZLE ? "puzzle" : (category == CAT_RAPID ? "rapid" : "blitz");
+            JSONObject perf = perfs == null ? null : perfs.optJSONObject(key);
+            if (perf != null) {
+                rating = perf.optInt("rating", 0);
+                rd = perf.optInt("rd", 80);
+            }
+        }
+        if (rating < 300 || rating > 3500) return null;
+        return new int[]{rating, Math.max(45, Math.min(350, rd))};
     }
 
     /** The puzzles on the phone and how many are solved; null while they are counted, then done runs. */

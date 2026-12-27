@@ -151,8 +151,9 @@ val gameReviewPatch = bytecodePatch(
         "API, no login required). The phone and Lichess judge moves the Lichess way (?! inaccuracies, " +
         "? mistakes, ?? blunders, accuracy and centipawn loss) in chess.com's own review screen, and the " +
         "phone marks the remaining moves Best, Excellent or Good. Finished games only; a live game on " +
-        "screen is never analysed. Two companion patches in this bundle add Stockfish on your computer " +
-        "and Great (!) / Brilliant (!!) marks. Select Unlimited Game Review from this bundle only. " +
+        "screen is never analysed. Companion patches in this bundle add Stockfish on your computer, " +
+        "Great (!) / Brilliant (!!) / Tricky (!?) marks, plus built-in offline Tactical Coach commentary across 10 languages. " +
+        "Select Unlimited Game Review from this bundle only. " +
         "In-app Lichess and Chessigma WebViews do not work with root mounting.",
 ) {
     compatibleWith(Constants.COMPATIBILITY)
@@ -329,13 +330,25 @@ val gameReviewPatch = bytecodePatch(
         // method, so Game Review works normally against chess.com's server.
         val repoMethod = GameAnalysisRepositoryGetGameAnalysisFingerprint.method
         val repoReturnType = repoMethod.returnType
-        val pgnReg = if (repoMethod.parameterTypes[0] == "Lcom/chess/entities/ComputerAnalysisConfiguration;") "p1" else "p2"
+        val repoParams = repoMethod.parameterTypes.map(CharSequence::toString)
+        val configIdx = repoParams.indexOf("Lcom/chess/entities/ComputerAnalysisConfiguration;")
+        val pgnReg = "p${if (configIdx >= 0) configIdx + 1 else 1}"
+        val sideIdx = repoParams.indexOf("Lcom/chess/entities/UserSide;")
+        val noteContext = if (sideIdx >= 0) {
+            """
+                move-object/from16 v0, p${sideIdx + 1}
+                invoke-static { v0 }, $EXTENSION_CLASS->noteUserSide(Ljava/lang/Object;)V
+            """
+        } else {
+            ""
+        }
         repoMethod.addInstructionsWithLabels(
             0,
             """
                 invoke-static { }, $GAME_REVIEW->local()Z
                 move-result v0
                 if-eqz v0, :original
+                $noteContext
                 const-class v0, $repoReturnType
                 move-object/from16 v1, $pgnReg
                 invoke-static { v0, v1 }, $EXTENSION_CLASS->getLocalAnalysisFlowForConfig(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;

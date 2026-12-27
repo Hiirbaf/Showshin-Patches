@@ -32,9 +32,10 @@ import app.noam.extension.chesscom.Utils;
  * Lichess login page), then imports a game and presses "Request computer analysis" the way
  * lichess.org's own pages do, so Lichess's servers analyse it.
  */
-final class LichessSession {
-    static final String ORIGIN = "https://lichess.org";
+public final class LichessSession {
+    public static final String ORIGIN = "https://lichess.org";
     private static final String PREF_IDS = "lichess_imported_ids";
+    private static final String PREF_USER = "lichess_account_user";
     private static final int MAX_CACHED_IDS = 24;
     private static final long RECENT_REQUEST_MS = 5 * 60_000;
     private static final long CONCURRENT_WAIT_MS = 90_000;
@@ -61,6 +62,7 @@ final class LichessSession {
     private static Answer pending;
     private static CountDownLatch login;
     private static volatile boolean loggedIn;
+    private static volatile Runnable loginCallback;
     /** Android ended the page's renderer (it does, when memory runs low, with pages not on screen). */
     private static volatile boolean rendererLost;
 
@@ -260,11 +262,46 @@ final class LichessSession {
         return loggedIn;
     }
 
-    /** The login page closed: whether the user is now logged in. */
-    static void onLogin(boolean ok) {
+    /** Opens Lichess login from Settings and invokes onDone on the main thread when closed. */
+    public static void openLogin(Activity activity, Runnable onDone) {
+        if (activity == null) return;
+        loginCallback = onDone;
+        if (!LichessLoginActivity.show(activity)) {
+            loginCallback = null;
+            if (onDone != null) MAIN.post(onDone);
+        }
+    }
+
+    /** Saved Lichess username from WebView login, or empty string if not signed in. */
+    public static String loggedInUser() {
+        SharedPreferences p = Features.preferences();
+        return p == null ? "" : p.getString(PREF_USER, "");
+    }
+
+    /** Signs out of the Lichess WebView session and clears the saved username. */
+    public static void logOut() {
+        SharedPreferences p = Features.preferences();
+        if (p != null) p.edit().remove(PREF_USER).apply();
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setCookie(ORIGIN, "lila2=; Max-Age=0; Path=/; Secure");
+            cm.flush();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** The login page closed: whether the user is now logged in (plus detected username). */
+    static void onLogin(boolean ok, String username) {
         loggedIn = ok;
+        if (ok && username != null && !username.trim().isEmpty()) {
+            SharedPreferences p = Features.preferences();
+            if (p != null) p.edit().putString(PREF_USER, username.trim()).apply();
+        }
         CookieManager.getInstance().flush();
         if (login != null) login.countDown();
+        Runnable cb = loginCallback;
+        loginCallback = null;
+        if (cb != null) MAIN.post(cb);
     }
 
     /** Runs a script on a lichess.org page; serialized so overlapping retries never clobber pending. */

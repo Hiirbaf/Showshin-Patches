@@ -65,9 +65,12 @@ final class LichessLoginScreen extends ContextWrapper {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (url == null || url.contains("/login")) return;
-                view.evaluateJavascript("!!document.getElementById('user_tag')", value -> {
-                    if ("true".equals(value)) report(true);
-                });
+                view.evaluateJavascript(
+                    "((document.getElementById('user_tag')||{}).textContent||'').trim().split(/\\s+/).pop()||''",
+                    value -> {
+                        String user = value == null ? "" : value.replace("\"", "").trim();
+                        if (!user.isEmpty() && !"null".equals(user)) report(true, user);
+                    });
             }
 
             // Android ended the page's renderer (it does when memory runs low): the page shows again,
@@ -86,9 +89,13 @@ final class LichessLoginScreen extends ContextWrapper {
     }
 
     private void report(boolean ok) {
+        report(ok, null);
+    }
+
+    private void report(boolean ok, String username) {
         if (reported) return;
         reported = true;
-        LichessSession.onLogin(ok);
+        LichessSession.onLogin(ok, username);
         if (close != null) close.run();
     }
 }

@@ -16,8 +16,14 @@ import java.lang.reflect.Method;
 /** Entry points the Game Review patch's bytecode hooks call into. */
 public final class GameReviewExtension {
     private static final String TAG = "GameReviewExtension";
+    private static volatile Object lastSide;
 
     private GameReviewExtension() {}
+
+    /** Captures UserSide passed to GameAnalysisRepositoryImpl right before local flow starts. */
+    public static void noteUserSide(Object side) {
+        lastSide = side;
+    }
 
     /**
      * Game Review entry point: the repository receives a ComputerAnalysisConfiguration whose
@@ -35,7 +41,8 @@ public final class GameReviewExtension {
                 if (v instanceof String) pgn = (String) v;
             } catch (Throwable ignored) {}
         }
-        return LocalAnalysisFlow.createFlow(flowClass, pgn, gameLink(config));
+        Boolean userWhite = CoachTalk.resolveUserWhite(lastSide, config);
+        return LocalAnalysisFlow.createFlow(flowClass, pgn, gameLink(config), userWhite);
     }
 
     /**

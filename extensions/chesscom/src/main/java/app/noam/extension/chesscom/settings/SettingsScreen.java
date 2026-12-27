@@ -1926,6 +1926,9 @@ public final class SettingsScreen extends ContextWrapper {
             render();
         }));
 
+        list.addView(header("Sync Elo"));
+        list.addView(syncEloCard(), cardParams());
+
         list.addView(header("Puzzles"));
         int target = LichessPuzzles.targetRating();
         list.addView(segments(new String[]{"Match my rating", "Choose a rating"}, target > 0 ? 1 : 0,
@@ -1936,6 +1939,81 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(header("Offline puzzles"));
         list.addView(offlinePuzzles(), cardParams());
         list.addView(caption("Lichess's puzzles, solved offline and rated on this phone."));
+    }
+
+    private LinearLayout syncEloCard() {
+        LinearLayout card = card();
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        int src = LichessPuzzles.syncSource();
+        int cat = LichessPuzzles.syncCategory();
+        card.addView(segments(new String[]{"Lichess", "Chess.com"}, src, index -> {
+            LichessPuzzles.setSyncSource(index);
+            render();
+        }), matchWrap());
+
+        LinearLayout.LayoutParams gap = matchWrap();
+        gap.topMargin = dp(10);
+        card.addView(segments(new String[]{"Puzzle", "Rapid", "Blitz"}, cat, index -> {
+            LichessPuzzles.setSyncCategory(index);
+            render();
+        }), gap);
+
+        EditText userField = null;
+        boolean canSync = true;
+        LinearLayout.LayoutParams authP = matchWrap();
+        authP.topMargin = dp(10);
+        if (src == LichessPuzzles.SOURCE_LICHESS) {
+            String acc = LichessPuzzles.lichessAccount();
+            if (acc.isEmpty()) {
+                TextView loginBtn = UiKit.secondaryButton(this, Strings.t("Log in to Lichess"));
+                loginBtn.setOnClickListener(v -> LichessPuzzles.loginLichess(activity(), this::render));
+                card.addView(loginBtn, authP);
+            } else {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView accLabel = text(Strings.t("Connected") + ": " + acc, 13, UiKit.TEXT);
+                row.addView(accLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView outBtn = UiKit.secondaryButton(this, Strings.t("Log out"));
+                outBtn.setOnClickListener(v -> LichessPuzzles.logoutLichess(this::render));
+                row.addView(outBtn);
+                card.addView(row, authP);
+            }
+            userField = formInput(Strings.t("Lichess username"), 1);
+            userField.setText(LichessPuzzles.syncUsername(src));
+            LinearLayout.LayoutParams inputP = matchWrap();
+            inputP.topMargin = dp(10);
+            card.addView(userField, inputP);
+        } else {
+            String chessUser = LichessPuzzles.chessComAccount();
+            canSync = !chessUser.isEmpty();
+            String label = canSync ? "Chess.com: " + chessUser : Strings.t("Log in to Chess.com first");
+            card.addView(text(label, 13.5f, canSync ? UiKit.TEXT : UiKit.MUTED), authP);
+        }
+
+        final EditText lichessInput = userField;
+        boolean busy = LichessPuzzles.syncingElo();
+        TextView btn = UiKit.cta(this, Strings.t(busy ? "Syncing Elo…" : "Sync Elo"), accent);
+        btn.setEnabled(!busy && canSync);
+        btn.setOnClickListener(v -> {
+            if (!LichessPuzzles.syncingElo()) {
+                String u = lichessInput != null ? lichessInput.getText().toString() : LichessPuzzles.chessComAccount();
+                LichessPuzzles.syncElo(src, cat, u, this::render);
+            }
+        });
+        LinearLayout.LayoutParams btnP = matchWrap();
+        btnP.topMargin = dp(10);
+        card.addView(btn, btnP);
+
+        String status = LichessPuzzles.syncStatusText();
+        if (!status.isEmpty()) {
+            TextView note = text(status, 12.5f, UiKit.MUTED);
+            LinearLayout.LayoutParams noteP = matchWrap();
+            noteP.topMargin = dp(8);
+            card.addView(note, noteP);
+        }
+        return card;
     }
 
     private LinearLayout offlinePuzzles() {

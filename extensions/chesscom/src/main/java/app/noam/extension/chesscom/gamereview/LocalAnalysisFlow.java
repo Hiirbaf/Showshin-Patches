@@ -43,7 +43,8 @@ final class LocalAnalysisFlow {
      * Returns a Flow (the app's obfuscated coroutine Flow interface, passed in by the patch) that
      * runs a full local Stockfish review of {@code pgn} when collected.
      */
-    static Object createFlow(final Class<?> flowClass, final String pgn, final String link) {
+    static Object createFlow(final Class<?> flowClass, final String pgn, final String link,
+                             final Boolean userWhite) {
         try {
             final AppTypes types = AppTypes.get(flowClass);
             Class<?> flowIface = types.flowClass;
@@ -59,7 +60,7 @@ final class LocalAnalysisFlow {
                             // review on a worker thread, suspend the caller and resume it when
                             // the review has finished (see FlowBridge).
                             return FlowBridge.collect(types, args[0], args[1], "noam-stockfish-review",
-                                emitter -> runCollect(types, pgn, link, emitter));
+                                emitter -> runCollect(types, pgn, link, userWhite, emitter));
                         }
                         if (method.getName().equals("toString")) {
                             return "LocalAnalysisFlow(" + (pgn != null ? pgn.length() : 0) + " chars)";
@@ -98,7 +99,9 @@ final class LocalAnalysisFlow {
         }
     }
 
-    private static void runCollect(AppTypes types, String pgn, String link, FlowBridge.Emitter emitter) throws Throwable {
+    private static void runCollect(AppTypes types, String pgn, String link,
+                                   Boolean userWhite,
+                                   FlowBridge.Emitter emitter) throws Throwable {
         Activity activity = Utils.topActivity();
         // Fair-play gate: never analyse while a game against a person is on screen.
         if (GameReview.isLiveMatch(activity)) {
@@ -386,6 +389,15 @@ final class LocalAnalysisFlow {
             // Where Lichess marked a move, chess.com shows Lichess's better move; Stockfish keeps off it.
             if (lichess) GameReview.setLichessReview(fens, data);
 
+            // Offline 10-language Tactical Coach commentary.
+            CoachTalk.GameScript coachScript = null;
+            try {
+                coachScript = CoachTalk.generate(data, marks, fens, boards, captures, playedLans,
+                    opening != null ? opening.name : null, userWhite);
+            } catch (Throwable t) {
+                Log.w(TAG, "Coach commentary generation skipped", t);
+            }
+
             // Map Stockfish analysis outputs to AnalyzedGameData's AnalyzedPositions
             Class<?> apClass = types.agd("$AnalyzedPosition");
             Class<?> colorClass = Class.forName("com.chess.entities.Color");
@@ -441,13 +453,16 @@ final class LocalAnalysisFlow {
             Object startBestMove = null;
             if (data.startBest != null) {
                 List<String> startPv = data.startLine.isEmpty() ? Collections.singletonList(data.startBest) : data.startLine;
+                List<Object> startSpeech = coachScript != null
+                    ? CoachTalk.toSpeechList(coachScript.start) : new ArrayList<>();
+                String startEmo = coachScript != null && coachScript.start != null ? coachScript.start.emotion : null;
                 Object[] startSmArgs = new Object[]{
                     data.startScore,
                     data.startMate != 0 ? data.startMate : null,
                     data.startBest,
                     evalValue(evalConstructor, evalIntFirst, startPv, pvCutoff(startPv)),
-                    new ArrayList<>(),
-                    null,
+                    startSpeech,
+                    startEmo,
                 };
                 for (int k = 0; k < startSmArgs.length && k < smTypes.length; k++) {
                     startSmArgs[k] = coerce(smTypes[k], startSmArgs[k]);
@@ -480,13 +495,15 @@ final class LocalAnalysisFlow {
                 Integer playedMateIn = ply.mateAfter != 0 ? ply.mateAfter : null;
                 Object[] pmArgs = new Object[pmConstructor.getParameterTypes().length];
                 for (int k = 0; k < pmArgs.length; k++) pmArgs[k] = AppTypes.defaultFor(pmConstructor.getParameterTypes()[k]);
+                CoachTalk.Comment plyComment = coachScript != null && i < coachScript.plies.length
+                    ? coachScript.plies[i] : null;
                 pmArgs[0] = String.valueOf(ply.depth);                                // depth
                 pmArgs[1] = ply.scoreAfter;                                           // score
                 pmArgs[2] = playedMateIn;                                             // mateIn
                 pmArgs[3] = safePlayed;                                               // moveLan
                 pmArgs[4] = evalValue(evalConstructor, evalIntFirst, playedPv, pvCutoff(playedPv)); // eval
-                pmArgs[5] = new ArrayList<>();                                        // speech
-                pmArgs[6] = null;                                                     // coachEmotion
+                pmArgs[5] = plyComment != null ? CoachTalk.toSpeechList(plyComment) : new ArrayList<>(); // speech
+                pmArgs[6] = plyComment != null ? plyComment.emotion : null;           // coachEmotion
                 Class<?>[] pmTypes = pmConstructor.getParameterTypes();
                 for (int k = 0; k < pmArgs.length && k < pmTypes.length; k++) {
                     pmArgs[k] = coerce(pmTypes[k], pmArgs[k]);
@@ -507,13 +524,16 @@ final class LocalAnalysisFlow {
                 Object bestMove = null;
                 if (ply.bestMove != null) {
                     List<String> line = ply.bestLine.isEmpty() ? Collections.singletonList(ply.bestMove) : ply.bestLine;
+                    List<Object> smSpeech = coachScript != null
+                        ? CoachTalk.bestMoveSpeech(CoachTalk.toSan(boards[i], null, ply.bestMove, '.', isWhite), ply.bestMove)
+                        : new ArrayList<>();
                     Object[] smArgs = new Object[]{
                         ply.scoreBefore,
                         ply.mateBefore != 0 ? ply.mateBefore : null,
                         ply.bestMove,
                         evalValue(evalConstructor, evalIntFirst, line, pvCutoff(line)),
-                        new ArrayList<>(),
-                        null,
+                        smSpeech,
+                        coachScript != null ? CoachTalk.EMO_THINKING : null,
                     };
                     for (int k = 0; k < smArgs.length && k < smTypes.length; k++) {
                         smArgs[k] = coerce(smTypes[k], smArgs[k]);
@@ -656,13 +676,16 @@ final class LocalAnalysisFlow {
             Class<?>[] agdTypes = agdConstructor.getParameterTypes();
             Object[] agdArgs = new Object[agdTypes.length];
             int stringSlot = 0;
+            String gameSummaryText = coachScript != null && coachScript.summary != null
+                ? coachScript.summary : summary;
+            String gameSummaryEmotion = coachScript != null ? coachScript.summaryEmotion : null;
             String[] strings = {
                 startingFen,                          // startingFen
                 "",                                   // arc (non-null)
                 data.source,                          // analysisStrength
-                summary,                              // gameSummary
+                gameSummaryText,                      // gameSummary
                 null,                                 // gameSummaryAudioUrlHash
-                null                                  // gameSummaryCoachEmotion
+                gameSummaryEmotion                    // gameSummaryCoachEmotion
             };
             for (int k = 0; k < agdTypes.length; k++) {
                 Class<?> t = agdTypes[k];

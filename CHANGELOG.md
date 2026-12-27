@@ -1,3 +1,11 @@
+# [1.22.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.22.0) (2026-12-27)
+
+### Highlights
+
+* **Offline Tactical Coach commentary (built into Unlimited Game Review):** replaces generic stock review phrases in Phone Stockfish, PC Stockfish, and Lichess Game Reviews with offline tactical explanations across 20+ motifs (missed mates, hung queens/pieces, forks, Danger Levels, sacrifices, tricky traps, en passant, underpromotions, opening book), board arrows/squares, and all **13 native animated coach expressions** in **10 languages** (< 1 ms per 80-ply game).
+* **Sync Elo & Lichess Login for Lichess Puzzles:** added a **Sync Elo** card inside **Lichess Puzzles** settings to log in to **Lichess** or automatically use your signed-in **Chess.com** account, syncing **Puzzle**, **Rapid**, or **Blitz** Elo directly into your offline Glicko-2 puzzle rating.
+* **Google sign-in (MicroG-RE):** added the `Google sign-in` patch (`default = true`) so signing in with Google works on non-root patched/cloned installs through MicroG-RE (while preserving native Google Play Services sign-in automatically on root mounts), with localized MicroG-RE setup prompt in all **10 languages**.
+
 # [1.21.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.21.1) (2026-12-27)
 
 ### Improvements
