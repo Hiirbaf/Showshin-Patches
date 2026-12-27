@@ -42,7 +42,6 @@ import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.misc.Network;
 import app.noam.extension.chesscom.settings.Strings;
 import app.noam.extension.chesscom.theme.Accent;
-import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
 
 /**
@@ -95,9 +94,10 @@ public final class AccountSwitcher {
         Method method = resolveCombinedClickable();
         if (method == null) return modifier;
         try {
-            Function0<Unit> onLongClick = () -> {
+            // R8 renames kotlin.Unit.INSTANCE in Chess.com; return null like ArrowsBar/LichessPuzzles.
+            Function0<Object> onLongClick = () -> {
                 MAIN.post(AccountSwitcher::openFromHomeAvatar);
-                return Unit.INSTANCE;
+                return null;
             };
             // Signature verified on ClickableKt.e: (Modifier, onClickLabel, onLongClickLabel, onLongClick, onClick).
             Object wrapped = method.invoke(null, modifier, null, null, onLongClick, originalOnClick);

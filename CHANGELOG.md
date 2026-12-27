@@ -1,3 +1,10 @@
+# [1.23.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.23.1) (2026-12-28)
+
+### Bug Fixes
+
+* **Account switcher avatar long-press crash:** fixed `NoSuchFieldError` on R8-obfuscated `kotlin.Unit.INSTANCE` when holding the Home toolbar avatar by returning `null` from `Function0<Object>` (matching `ArrowsBar` and `LichessPuzzles`).
+* **README badges:** switched broken `shields.io` dynamic badges (HTTP 525) to `badgen.net` and removed a duplicate Lichess Puzzles highlight entry.
+
 # [1.23.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.23.0) (2026-12-28)
 
 ### Highlights

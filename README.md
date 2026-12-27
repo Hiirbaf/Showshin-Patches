@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Showshin/Showshin-Patches?label=release"></a>
-  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Showshin/Showshin-Patches/total"></a>
-  <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Showshin/Showshin-Patches"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Latest release" src="https://badgen.net/github/tag/Showshin/Showshin-Patches?label=release"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://badgen.net/github/assets-dl/Showshin/Showshin-Patches?label=downloads"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Last commit" src="https://badgen.net/github/last-commit/Showshin/Showshin-Patches"></a>
 </p>
 
 <p align="center">
-  <img alt="Morphe patches" src="https://img.shields.io/badge/Morphe-patches-3DDC84?logo=android&logoColor=white">
-  <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-lightgrey"></a>
+  <img alt="Morphe patches" src="https://badgen.net/badge/Morphe/patches/3DDC84">
+  <a href="LICENSE"><img alt="GPL-3.0" src="https://badgen.net/github/license/Showshin/Showshin-Patches"></a>
 </p>
 
 ## Install
@@ -44,7 +44,6 @@
 - **Game Review on your computer & Network Scan** — Offload Stockfish 19 analysis to your PC or remote Node.js host (`sf-bridge`, included in [bridge/](bridge/README.md) with pre-warmed Stockfish & `batch 1` WAN chunking) with automatic subnet discovery, depth/thread presets, parallel search on ≥8-thread PCs, and built-in benchmark.
 - **Arrows in reviews & games + All-square coordinates** — Draw arrows and highlight squares in live, bot/coach, and Game Review / Analysis boards, plus optional subtle `a1–h8` coordinates on every square.
 - **Discord Rich Presence** — OAuth2 + PKCE straight from the phone (no password typed into Chess.com, no PC required).
-- **Lichess Puzzles offline** — Play Lichess's puzzle packs offline inside Chess.com's puzzle UI with local Glicko rating.
 - **Board, Theme & Layout** — Custom accent colors, board colors, **Unlock all themes** (all boards, piece sets and sounds, including event/award locks), Arcade animations, custom Home screen & bottom bar, Disable `FLAG_SECURE` (screenshots & screen recording), Clone Chess.com (`com.chess.showshin`).
 - **Unlock, Privacy & Less Clutter** — Unlock all bots, Unlimited Play Coach, Unlock Premium content, time controls under a minute (down to 10s), **Disable telemetry** (blocks AppsFlyer, Facebook AppEvents, Firebase Analytics/Performance/Crashlytics & navigation tracking to save battery while keeping push notifications), Hide Premium-only content, Limits as toasts, No ads, No rating prompts, Global Crash Handler, App logs, and in-app **Report a bug / Request a feature** form to GitHub Issues.
 
