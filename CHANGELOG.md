@@ -1,3 +1,14 @@
+# [1.21.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.21.1) (2026-12-27)
+
+### Improvements
+
+* **All-square coordinates (#2):** added a new **All-square coordinates** patch (toggleable under **Board & Look**, off by default, instant live toggle) showing subtle `a1–h8` notation in the bottom-left corner of all 64 squares underneath the pieces without colliding with Chess.com's edge coordinates or move badges, with 100% 10-language localization parity (`318/318` keys).
+
+### Bug Fixes
+
+* **Arrows in Bot & Play Coach games (#3):** restored native **Arrows** and **Clear** buttons directly inside the Compose `BottomActionsBar` of `BotGameActivityV2` (covering both **Play Bots** and **Play Coach**, in both active play and game-over states) using dynamic `BottomButton` resolution for Chess.com `4.10.40+`.
+* **Board flip redraw on v1 `ChessBoardView`:** hooked `ChessBoardView.setFlipBoard(boolean)` so flipping the board immediately updates all-square coordinates and hand-drawn arrows/squares.
+
 # [1.21.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.21.0) (2026-12-26)
 
 ### Highlights

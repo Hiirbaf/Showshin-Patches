@@ -55,6 +55,7 @@ import app.noam.extension.chesscom.Features;
 import app.noam.extension.chesscom.UiKit;
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.arcade.ArcadePreview;
+import app.noam.extension.chesscom.arrows.Arrows;
 import app.noam.extension.chesscom.board.BoardColors;
 import app.noam.extension.chesscom.discord.DiscordAuth;
 import app.noam.extension.chesscom.discord.DiscordPresence;
@@ -95,7 +96,7 @@ public final class SettingsScreen extends ContextWrapper {
     private static final String[][] GROUP_DEFS = {
         {GRP_ADV_REVIEW, Features.GREAT_MOVES, Features.COMPUTER_REVIEW, Features.NETWORK_SCAN},
         {GRP_LOOK, Features.THEME_UNLOCK, Features.ARCADE, Features.ARROWS, Features.ARROWS_REVIEWS,
-            Features.CUSTOM_HOME, Features.CUSTOM_TABS},
+            Features.COORDINATES, Features.CUSTOM_HOME, Features.CUSTOM_TABS},
         {GRP_PLAY, Features.PREMIUM_UNLOCK, Features.BOT_UNLOCK, Features.UNLIMITED_COACH,
             Features.SHORT_TIME_CONTROLS},
         {GRP_PRIVACY, Features.NO_ADS, Features.HIDE_PREMIUM, Features.LIMIT_TOASTS,
@@ -381,6 +382,7 @@ public final class SettingsScreen extends ContextWrapper {
     private void onFeatureToggled(String id, boolean checked) {
         Features.setEnabled(id, checked);
         if (Features.DISABLE_FLAG_SECURE.equals(id) && checked) FlagSecure.applyAll();
+        if (Features.COORDINATES.equals(id)) Arrows.invalidateAll();
         if (NEED_RESTART.contains(id)) restartNeeded();
         else render();
     }
