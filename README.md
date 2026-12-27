@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Latest release" src="https://badgen.net/github/tag/Showshin/Showshin-Patches?label=release"></a>
-  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://badgen.net/github/assets-dl/Showshin/Showshin-Patches?label=downloads"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://badgen.net/github/assets-dl/Showshin/Showshin-Patches/total?label=downloads"></a>
   <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Last commit" src="https://badgen.net/github/last-commit/Showshin/Showshin-Patches"></a>
 </p>
 
