@@ -31,9 +31,10 @@
 
 ## Highlights
 
-32 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
+33 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
 
 - **Multi-language Patch UI (10 languages + Auto)** — **Auto** plus **English, Tiếng Việt, Русский, Español, 中文, Português, Français, Deutsch, हिन्दी, and Bahasa Indonesia**, switchable live under **More → Showshin's Patches → General → Language** without restarting the app.
+- **Account switcher** — Hold your profile picture on the Home screen (or open **Showshin's Patches → Account switcher**) to switch between locally saved Chess.com accounts. Sessions stay 100% local in `no_backup` encrypted with **Android Keystore (AES-256-GCM)**, passwords (`pref_password`) are never saved, and an automatic 24-hour check notifies you if an inactive session expires. *(**ToS notice:** Chess.com's Terms of Service allow **one account per person** unless approved; keeping or switching between many accounts is strongly discouraged.)*
 - **Unlimited Game Review** — Choose between **Chess.com**, **Local Stockfish 19** (offline on your phone, accelerated with sequential Lichess Cloud Eval prefetch), **Stockfish on your computer** (over Wi-Fi via `sf-bridge`), **Lichess** (servers or in-app board), or **Chessigma** (in-app WebView via Chessigma's public API, no login required). Reviews are saved locally.
 - **Offline Tactical Coach commentary (built into Unlimited Game Review)** — 100% offline tactical explanations across 10 languages, board highlights, and all 13 native animated coach expressions in Stockfish and Lichess Game Reviews.
 - **Lichess Puzzles + Sync Elo** — play millions of Lichess puzzles offline in Chess.com's puzzle screen with local Glicko-2 rating, with **Lichess login** and one-tap **Sync Elo** from **Lichess** or your signed-in **Chess.com** account (`Puzzle` / `Rapid` / `Blitz`).

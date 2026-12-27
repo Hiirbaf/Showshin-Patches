@@ -54,6 +54,8 @@ import java.util.Set;
 import app.noam.extension.chesscom.Features;
 import app.noam.extension.chesscom.UiKit;
 import app.noam.extension.chesscom.Utils;
+import app.noam.extension.chesscom.account.AccountSwitcher;
+import app.noam.extension.chesscom.account.AccountVault;
 import app.noam.extension.chesscom.arcade.ArcadePreview;
 import app.noam.extension.chesscom.arrows.Arrows;
 import app.noam.extension.chesscom.board.BoardColors;
@@ -101,7 +103,7 @@ public final class SettingsScreen extends ContextWrapper {
             Features.SHORT_TIME_CONTROLS},
         {GRP_PRIVACY, Features.NO_ADS, Features.HIDE_PREMIUM, Features.LIMIT_TOASTS,
             Features.NO_RATING_PROMPTS, Features.DISABLE_TELEMETRY, Features.DISABLE_FLAG_SECURE},
-        {GRP_SUPPORT, Features.DISCORD, Features.LOGS},
+        {GRP_SUPPORT, Features.ACCOUNT_SWITCHER, Features.DISCORD, Features.LOGS},
     };
 
     private static final Set<String> HERO_IDS = new HashSet<>(Arrays.asList(
@@ -236,6 +238,7 @@ public final class SettingsScreen extends ContextWrapper {
         if (Features.PAGE_COMPUTER_REVIEW.equals(page)) return Strings.t("Game Review on your computer");
         if (Features.PAGE_NETWORK_SCAN.equals(page)) return Strings.t("Find the computer");
         if (Features.PAGE_GREAT_MOVES.equals(page)) return Strings.t("Great and Brilliant moves");
+        if (Features.PAGE_ACCOUNT_SWITCHER.equals(page)) return Strings.t("Account switcher");
         if (Features.PAGE_DISCORD.equals(page)) return Strings.t("Discord Rich Presence");
         if (Features.PAGE_LOGS.equals(page)) return Strings.t("App logs");
         if (Features.PAGE_REPORT_BUG.equals(page)) return Strings.t("Report a bug");
@@ -320,6 +323,7 @@ public final class SettingsScreen extends ContextWrapper {
         else if (Features.PAGE_COMPUTER_REVIEW.equals(page)) renderComputerReview();
         else if (Features.PAGE_NETWORK_SCAN.equals(page)) renderNetworkScan();
         else if (Features.PAGE_GREAT_MOVES.equals(page)) renderGreatMoves();
+        else if (Features.PAGE_ACCOUNT_SWITCHER.equals(page)) renderAccountSwitcher();
         else if (Features.PAGE_DISCORD.equals(page)) renderDiscord();
         else if (Features.PAGE_LOGS.equals(page)) renderLogs();
         else if (Features.PAGE_REPORT_BUG.equals(page)) renderFeedback(true);
@@ -1353,6 +1357,67 @@ public final class SettingsScreen extends ContextWrapper {
         }), cardParams());
         list.addView(caption("While connected, Discord keeps this status on every device you use. "
             + "Invisible is not offered: it would hide the activity too."));
+    }
+
+    private void renderAccountSwitcher() {
+        Activity host = activity();
+        if (host != null) AccountVault.snapshotIfMissing(host);
+
+        LinearLayout toggleCard = card();
+        list.addView(toggleCard, cardParams(12));
+        toggleCard.addView(switchRow("Enable Account switcher",
+            "Hold your profile picture on the Home screen to switch.",
+            Features.isEnabled(Features.ACCOUNT_SWITCHER), checked -> {
+                Features.setEnabled(Features.ACCOUNT_SWITCHER, checked);
+                render();
+            }));
+
+        list.addView(header("Saved accounts"));
+        LinearLayout accountsCard = card();
+        accountsCard.setPadding(dp(12), dp(12), dp(12), dp(12));
+        list.addView(accountsCard, cardParams());
+
+        List<AccountVault.Account> accounts = host == null
+            ? Collections.emptyList() : AccountVault.list(host);
+        if (host != null) {
+            AccountSwitcher.populateAccountRows(host, accountsCard, accounts, accent, null, this::render);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ap.topMargin = dp(12);
+
+        TextView addBtn = UiKit.cta(this, Strings.t("Add account"), accent);
+        addBtn.setOnClickListener(v -> {
+            if (host != null) AccountSwitcher.openAddAccount(host, null);
+        });
+        LinearLayout.LayoutParams addP = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        actions.addView(addBtn, addP);
+
+        if (host != null && accounts.size() > 1) {
+            TextView checkBtn = UiKit.secondaryButton(this, Strings.t("Check sessions"));
+            checkBtn.setOnClickListener(v -> {
+                checkBtn.setEnabled(false);
+                checkBtn.setText(Strings.t("Checking…"));
+                AccountVault.pollIfDue(host, true, (expired, changed) -> main.post(() -> {
+                    if (closed) return;
+                    render();
+                    Utils.toast(expired.isEmpty()
+                        ? Strings.t("All saved sessions are active")
+                        : Strings.t("%d saved session(s) expired", expired.size()));
+                }));
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.setMarginStart(dp(8));
+            actions.addView(checkBtn, cp);
+        }
+        accountsCard.addView(actions, ap);
+
+        list.addView(caption("Sessions stay 100% local in Android Keystore (AES-256-GCM) with no passwords saved. Inactive sessions are checked automatically every 24 hours."));
+        list.addView(caption("Chess.com's Terms of Service allow one account per person unless approved — using many accounts is discouraged."));
     }
 
     private void renderLogs() {

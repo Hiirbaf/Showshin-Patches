@@ -1,3 +1,13 @@
+# [1.23.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.23.0) (2026-12-28)
+
+### Highlights
+
+* **Account switcher (#5):** hold your profile picture on the Home screen (or open **More → Showshin's Patches → Account switcher**) to quickly switch between locally saved Chess.com accounts without manual logout/login.
+  * **100% local & encrypted:** sessions are stored in Android's `no_backup` directory encrypted with **Android Keystore (AES-256-GCM)**; passwords (`pref_password`) and third-party login tokens (`pref_google_token`, `pref_facebook_token`) are strictly stripped and never stored.
+  * **Automatic 24-hour session check:** inactive saved accounts are checked at most once every 24 hours (with silent OAuth token refresh when possible, respecting **Prefer IPv4**) and clearly flagged if a session expires.
+  * **Clean isolation:** switching clears Chess.com's local cache/DB/cookies while keeping your **Lichess** login and Showshin's Patches settings intact; fully localized across all **10 languages** (`419/419` keys synced).
+  * **Chess.com ToS notice:** Chess.com's Terms of Service allow **one account per person** unless approved — using multiple accounts is discouraged, and a reminder is shown before adding an account.
+
 # [1.22.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.22.0) (2026-12-27)
 
 ### Highlights

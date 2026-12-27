@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
+import app.noam.extension.chesscom.account.AccountSwitcher;
 import app.noam.extension.chesscom.crash.CrashHandler;
 import app.noam.extension.chesscom.discord.DiscordPresence;
 import app.noam.extension.chesscom.logs.AppLog;
@@ -205,6 +206,11 @@ public final class Utils {
                 DiscordPresence.onActivityResumed(activity);
             } catch (Throwable throwable) {
                 logError("Discord presence failed", throwable);
+            }
+            try {
+                AccountSwitcher.onActivityResumed(activity);
+            } catch (Throwable throwable) {
+                logError("Account switcher failed", throwable);
             }
         }
 

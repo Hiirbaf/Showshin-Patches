@@ -1,10 +1,39 @@
 {
   "NOTE": "Do NOT manually edit this file. It is generated with ./gradlew generatePatchesList for every release. Manually editing this file can break third party tools that use this file.",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "patches": [
     {
       "name": "Accent color",
       "description": "Your own colour in place of chess.com's green, chosen in Showshin's Patches → Accent color: buttons, highlights, icons and text of the app.",
+      "default": true,
+      "category": null,
+      "dependencies": [
+        "BytecodePatch"
+      ],
+      "compatiblePackages": [
+        {
+          "packageName": "com.chess",
+          "name": "Chess.com",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#69923E",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "4.10.40-googleplay",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Account switcher",
+      "description": "Switch between locally saved Chess.com accounts by holding your profile picture on the Home screen (or from Showshin's Patches). Sessions are encrypted locally in Android Keystore without storing passwords, with automatic 24-hour expiry checks. Note: Chess.com's Terms of Service only allow one account per person unless approved — using many accounts is discouraged.",
       "default": true,
       "category": null,
       "dependencies": [

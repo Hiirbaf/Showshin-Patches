@@ -33,6 +33,7 @@ public final class Features {
     public static final String COMPUTER_REVIEW = "computer_review";
     public static final String NETWORK_SCAN = "network_scan";
     public static final String GREAT_MOVES = "great_moves";
+    public static final String ACCOUNT_SWITCHER = "account_switcher";
     public static final String DISCORD = "discord";
     public static final String LOGS = "logs";
 
@@ -47,6 +48,7 @@ public final class Features {
     public static final String PAGE_COMPUTER_REVIEW = "computer_review";
     public static final String PAGE_NETWORK_SCAN = "network_scan";
     public static final String PAGE_GREAT_MOVES = "great_moves";
+    public static final String PAGE_ACCOUNT_SWITCHER = "account_switcher";
     public static final String PAGE_DISCORD = "discord";
     public static final String PAGE_LOGS = "logs";
     public static final String PAGE_REPORT_BUG = "report_bug";
@@ -145,6 +147,9 @@ public final class Features {
         new Feature(GREAT_MOVES, "Games", "glyph_element_star_hollow", "Great and Brilliant moves analysis",
             "Marks Great (!), Brilliant (!!) and Tricky (!? Beta).",
             PAGE_GREAT_MOVES, Features::greatMovesPatched),
+        new Feature(ACCOUNT_SWITCHER, "Social", "glyph_user", "Account switcher",
+            "Hold your Home avatar to switch saved accounts.",
+            PAGE_ACCOUNT_SWITCHER, Features::accountSwitcherPatched),
         new Feature(DISCORD, "Social", "glyph_message_bubble_fill_pair", "Discord Rich Presence",
             "What you are doing, on your Discord profile.",
             PAGE_DISCORD, Features::discordPatched),
@@ -199,6 +204,7 @@ public final class Features {
     public static boolean computerReviewPatched() { return false; }
     public static boolean networkScanPatched() { return false; }
     public static boolean greatMovesPatched() { return false; }
+    public static boolean accountSwitcherPatched() { return false; }
     public static boolean discordPatched() { return false; }
     public static boolean crashPatched() { return false; }
     public static boolean logsPatched() { return false; }
