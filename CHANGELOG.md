@@ -1,3 +1,20 @@
+# [1.24.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.24.0) (2026-12-30)
+
+### Highlights
+
+* **AMOLED black theme (#9):** new `AMOLED black` patch (34th patch, toggleable under **Board & Look**, off by default, restart to apply) replacing Chess.com's dark gray surfaces, top background haze, bottom bar, and legacy views with pure `#000000` black. Ported from [Prathxm-Patches](https://github.com/PrathxmOp/Prathxm-Patches) (GPL-3.0) and adapted for `4.10.40`.
+* **Built-in Stockfish 19 Lite (SmallNet, ~2 MB):** automatically bundled alongside Stockfish 19 Full on 64-bit ARM devices — lighter and faster with matching Game Review accuracy. Switch between **Lite** and **Full** in **Showshin's Patches → Game Review** (starts at Standard 300k in Lite mode).
+* **Review sources selector & redesigned Settings components:** pick which Game Review sources appear (**Chess.com**, **Phone Stockfish**, **PC Stockfish**, **Lichess**, **Chessigma**); selecting only one opens it directly without the chooser dialog. Upgraded Game Review and Stockfish settings with draggable depth tracks, compact `− / Auto / +` steppers, and cleaner grouped cards.
+* **Stockfish best-move arrows against bots (#9):** added an optional **Show against bots** toggle in **Showshin's Patches → Stockfish analysis** (off by default). Live games and puzzles remain strictly blocked by the fair-play gate.
+
+### Bug Fixes & Improvements
+
+* **Full web-matched Arcade animations (#9):** restored R8-inlined legal-move hints (`move-hint` glowing white dots and `capture-hint` glowing rings), drag-cancel cleanup (`onDragEnd`), and `DYNAMIC` suppression on `4.10.40`, added Arcade hint rendering for the `v2` board used in **Rated Puzzles**, and fixed per-square outline colors so a selected piece uses its own side's accent color instead of inheriting the opponent's last-move color.
+* **Discord Rich Presence icon & branding (#9):** switched to Showshin's dedicated Discord application (`Chess.com`) with a clean transparent official Chess.com pawn icon (replacing the thick green-outlined icon) and capitalized `Chess.com` / `Browsing Chess.com` presence text.
+* **Move classification accuracy:** refined Chess.com expected-points bands, pin-aware SEE, and `Brilliant` / `Great` / `Tricky (!?)` / `Miss` vs `Blunder` detection across Local and PC Stockfish reviews.
+* **Chess.com `4.10.40-googleplay` (`280191`) compatibility:** dynamically resolves `Lichess Puzzles` hub state and `PathUserStats` by `toString()` markers so both `280190` and `280191` (and future R8 shifts) patch cleanly (`34/34`, 0 new DEX errors).
+* **README:** added **Build & Testing** (featuring [Soalth](https://github.com/Showshin/Soalth)) and explicit **GPL-3.0 License** attribution terms.
+
 # [1.23.2](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.23.2) (2026-12-29)
 
 ### Bug Fixes

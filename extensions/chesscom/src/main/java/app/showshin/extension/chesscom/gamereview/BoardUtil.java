@@ -224,17 +224,23 @@ public final class BoardUtil {
     /** The cheapest piece of the given side that can legally take on the square, or -1. */
     private static int cheapestAttacker(char[] b, int square, boolean byWhite) {
         int best = -1, bestValue = Integer.MAX_VALUE;
+        char victim = b[square];
         for (int from = 0; from < 64; from++) {
             char p = b[from];
             if (p == '.' || Character.isUpperCase(p) != byWhite) continue;
             if (!attacks(b, from, square)) continue;
-            // A king cannot take a defended piece.
-            if (Character.toLowerCase(p) == 'k' && attacked(b, square, !byWhite)) continue;
-            int value = pieceValue(p);
-            if (value < bestValue) {
-                bestValue = value;
-                best = from;
-            }
+            // King is always tried last (value 100), never 0.
+            int value = Character.toLowerCase(p) == 'k' ? 100 : pieceValue(p);
+            if (value >= bestValue) continue;
+            // Reject pinned captures, king-into-check, and captures that fail to resolve check.
+            b[from] = '.';
+            b[square] = p;
+            boolean illegal = givesCheck(b, !byWhite);
+            b[from] = p;
+            b[square] = victim;
+            if (illegal) continue;
+            bestValue = value;
+            best = from;
         }
         return best;
     }
@@ -276,38 +282,76 @@ public final class BoardUtil {
         return out;
     }
 
+    /** Whether the played move offers material (>= 2 pawns net SEE). */
+    public static boolean isSacrifice(char[] before, boolean moverWhite, String played) {
+        return isSacrifice(before, null, moverWhite, played);
+    }
+
     /**
      * Whether the played move offers material: after it there is a non-pawn piece of the mover's
-     * that the opponent wins material by taking (static exchange, at least two pawns) and that was
-     * not already like that before the move. Following the engine's line instead cannot tell a
-     * sacrifice from an ordinary exchange: in a trade the mover is briefly down a piece too.
-     *
-     * A capture nets out what it took (a rook taking a rook and being taken back is a trade), and a
-     * move that gives check can only offer the piece that gives it: the opponent has to answer the
-     * check, not collect something else on the board.
+     * that the opponent wins material by taking (net SEE minus captured piece and promotion gain
+     * >= 2 pawns) that either became newly en prise or was attacked on the opponent's previous
+     * move and deliberately left hanging as a counter-sacrifice (without retreating or saving an
+     * equal-or-larger threatened piece). Legal capture checks in {@link #see} automatically enforce
+     * pins, direct checks, discovered checks, and double checks.
      *
      * @param before     board before the played move (not modified)
+     * @param beforeOpp  board before the opponent's previous move, or null
      * @param moverWhite side that played the move
      * @param played     the played move, in UCI
      */
-    public static boolean isSacrifice(char[] before, boolean moverWhite, String played) {
+    public static boolean isSacrifice(char[] before, char[] beforeOpp, boolean moverWhite, String played) {
         if (before == null || played == null || played.length() < 4) return false;
+        int from = square(played, 0);
+        int to = square(played, 2);
+        if (from < 0 || to < 0) return false;
         boolean[] was = enPrise(before, moverWhite);
+        boolean[] wasBeforeOpp = beforeOpp != null ? enPrise(beforeOpp, moverWhite) : null;
         char[] after = before.clone();
         char captured = apply(after, played);
         int gained = captured == '.' ? 0 : pieceValue(captured);
-        int to = square(played, 2);
-        if (to < 0) return false;
-        if (givesCheck(after, moverWhite)) {
-            // Only the checking piece can be taken as the answer to the check.
-            return pieceValue(after[to]) - gained >= 2 && see(after, to, !moverWhite) >= 2;
-        }
+        boolean promo = played.length() >= 5 && Character.toLowerCase(before[from]) == 'p';
+        int promoGain = promo ? Math.max(0, pieceValue(after[to]) - 1) : 0;
+
         boolean[] now = enPrise(after, moverWhite);
-        for (int square = 0; square < 64; square++) {
-            if (!now[square] || was[square]) continue;
-            if (pieceValue(after[square]) - gained >= 2) return true;
+        boolean retreat = isRetreat(before, after, moverWhite, played);
+        int maxSavedVal = 0;
+        if (wasBeforeOpp != null && !retreat) {
+            for (int s = 0; s < 64; s++) {
+                if (!was[s]) continue;
+                int v = pieceValue(before[s]);
+                boolean saved = (s == from)
+                    ? see(after, to, !moverWhite) == 0
+                    : (before[s] == after[s] && !now[s]);
+                if (saved && v > maxSavedVal) maxSavedVal = v;
+            }
+        }
+
+        for (int s = 0; s < 64; s++) {
+            if (!now[s]) continue;
+            int netSac = see(after, s, !moverWhite) - gained - (promo && s == to ? promoGain : 0);
+            if (netSac < 2) continue;
+            if (!was[s]) return true;
+            // Counter-sacrifice: opponent just attacked this piece last ply and we leave it hanging.
+            if (wasBeforeOpp != null && !wasBeforeOpp[s] && before[s] == after[s] && s != to
+                && !retreat && maxSavedVal < pieceValue(after[s])) {
+                return true;
+            }
         }
         return false;
+    }
+
+    /** True when {@code played} simply captures an undefended piece the opponent just moved there. */
+    public static boolean isTrivialHangCapture(char[] before, String prevMove, boolean prevWasCapture,
+                                               boolean moverWhite, String played) {
+        if (before == null || prevWasCapture || prevMove == null || played == null) return false;
+        if (prevMove.length() < 4 || played.length() < 4) return false;
+        if (!prevMove.regionMatches(2, played, 2, 2)) return false;
+        int to = square(played, 2);
+        if (to < 0) return false;
+        char victim = before[to];
+        if (victim == '.' || Character.isUpperCase(victim) == moverWhite) return false;
+        return !attacked(before, to, !moverWhite);
     }
 
     /** Does the mover's move leave the opponent's king attacked? */

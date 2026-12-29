@@ -43,7 +43,14 @@ public final class FishnetSearch {
     public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
                                          long nodesPerMove, int lines, int engines, boolean remote, Progress progress)
         throws Throwable {
-        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, progress, null);
+        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, false, progress, null);
+    }
+
+    public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
+                                         long nodesPerMove, int lines, int engines, boolean remote, Progress progress,
+                                         PostPass postPass)
+        throws Throwable {
+        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, false, progress, postPass);
     }
 
     /**
@@ -55,8 +62,8 @@ public final class FishnetSearch {
      * A {@code remote} review searches on the computer through sf-bridge instead of on the phone.
      */
     public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
-                                         long nodesPerMove, int lines, int engines, boolean remote, Progress progress,
-                                         PostPass postPass)
+                                         long nodesPerMove, int lines, int engines, boolean remote, boolean lite,
+                                         Progress progress, PostPass postPass)
         throws Throwable {
         // fishnet's NodeLimit.get spreads the budget over the repeated positions too.
         long nodes = nodesPerMove * CHUNK / (CHUNK + 1);
@@ -90,7 +97,7 @@ public final class FishnetSearch {
             final int workerIndex = w;
             boolean secondRemote = remote && w == 1;
             workers[w] = new Thread(() -> {
-                Engine engine = remote ? firstRemote : new Engine(THREADS, HASH_MB);
+                Engine engine = remote ? firstRemote : new Engine(THREADS, HASH_MB, lite);
                 try {
                     if (secondRemote) {
                         try {

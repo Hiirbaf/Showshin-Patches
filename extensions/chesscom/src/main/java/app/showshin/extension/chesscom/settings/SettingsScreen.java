@@ -25,11 +25,13 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -63,6 +65,7 @@ import app.showshin.extension.chesscom.discord.DiscordAuth;
 import app.showshin.extension.chesscom.discord.DiscordPresence;
 import app.showshin.extension.chesscom.discord.DiscordSettings;
 import app.showshin.extension.chesscom.gamereview.GameReview;
+import app.showshin.extension.chesscom.gamereview.ReviewChooser;
 import app.showshin.extension.chesscom.home.HomeLayout;
 import app.showshin.extension.chesscom.home.HomeTabs;
 import app.showshin.extension.chesscom.lichesspuzzle.LichessPuzzles;
@@ -87,7 +90,7 @@ public final class SettingsScreen extends ContextWrapper {
         UiKit.REPO_URL + "/issues/new?title=Wrong%20Brilliant%20mark&body=Game%3A%20%0AMove%3A%20%0AWhat%20chess.com%20says%3A%20%0A";
     private static final String ISSUES_URL = UiKit.REPO_URL + "/issues/new";
     private static final List<String> NEED_RESTART = Arrays.asList(
-        Features.ACCENT, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS, Features.DISABLE_TELEMETRY);
+        Features.ACCENT, Features.AMOLED, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS, Features.DISABLE_TELEMETRY);
 
     private static final String GRP_ADV_REVIEW = "Advanced analysis";
     private static final String GRP_LOOK = "Board & Look";
@@ -97,7 +100,7 @@ public final class SettingsScreen extends ContextWrapper {
 
     private static final String[][] GROUP_DEFS = {
         {GRP_ADV_REVIEW, Features.GREAT_MOVES, Features.COMPUTER_REVIEW, Features.NETWORK_SCAN},
-        {GRP_LOOK, Features.THEME_UNLOCK, Features.ARCADE, Features.ARROWS, Features.ARROWS_REVIEWS,
+        {GRP_LOOK, Features.AMOLED, Features.THEME_UNLOCK, Features.ARCADE, Features.ARROWS, Features.ARROWS_REVIEWS,
             Features.COORDINATES, Features.CUSTOM_HOME, Features.CUSTOM_TABS},
         {GRP_PLAY, Features.PREMIUM_UNLOCK, Features.BOT_UNLOCK, Features.UNLIMITED_COACH,
             Features.SHORT_TIME_CONTROLS},
@@ -521,7 +524,14 @@ public final class SettingsScreen extends ContextWrapper {
         tp.topMargin = dp(12);
         card.addView(titleRow, tp);
 
-        TextView sub = text(Strings.t("5 sources · Unlimited"), 11.5f, on ? accent : UiKit.MUTED);
+        GameReview.Mode[] availModes = GameReview.availableModes();
+        GameReview.Mode[] enabledModes = GameReview.enabledModes();
+        String reviewSub = enabledModes.length == 1
+            ? ReviewChooser.modeTitle(enabledModes[0])
+            : (enabledModes.length == availModes.length
+                ? Strings.t("5 sources · Unlimited")
+                : enabledModes.length + "/" + availModes.length);
+        TextView sub = text(reviewSub, 11.5f, on ? accent : UiKit.MUTED);
         sub.setSingleLine(true);
         sub.setEllipsize(TextUtils.TruncateAt.END);
         sub.setPadding(0, dp(2), 0, 0);
@@ -1211,44 +1221,85 @@ public final class SettingsScreen extends ContextWrapper {
         show.addView(divider(16));
         show.addView(switchRow("Eval bar", "Who's better, and by how much, on the board's left edge.", Analysis.bar(),
             Analysis::setBar));
+        show.addView(divider(16));
+        show.addView(switchRow("Show against bots", "Best-move arrows when playing against bots.", Analysis.bots(),
+            Analysis::setBots));
 
-        list.addView(header("Lines"));
-        list.addView(segments(new String[]{"1", "2", "3"}, Analysis.lines() - 1, index -> Analysis.setLines(index + 1)),
-            cardParams());
+        int lines = Analysis.lines();
+        int depthIdx = Analysis.depthIndex();
+        list.addView(header("Stockfish"));
+        LinearLayout engine = card();
+        list.addView(engine, cardParams());
 
-        list.addView(header("Depth"));
-        String[] depths = new String[Analysis.DEPTHS.length];
-        for (int i = 0; i < depths.length; i++) depths[i] = Analysis.DEPTH_NAMES[i] + " (" + Analysis.DEPTHS[i] + ")";
-        list.addView(segments(depths, Analysis.depthIndex(), Analysis::setDepthIndex), cardParams());
+        engine.addView(inlineRow("Lines", null, miniSegments(new String[]{"1", "2", "3"}, lines - 1,
+            index -> { Analysis.setLines(index + 1); render(); })));
+        engine.addView(divider(16));
+
+        String[] depthSubs = new String[Analysis.DEPTHS.length];
+        for (int i = 0; i < Analysis.DEPTHS.length; i++) depthSubs[i] = "d" + Analysis.DEPTHS[i];
+        engine.addView(depthTrackRow("Depth", Analysis.DEPTH_NAMES, depthSubs, depthIdx, index -> {
+            Analysis.setDepthIndex(index);
+            render();
+        }));
 
         list.addView(caption("Never during a game or in puzzles; deeper takes longer."));
     }
 
     private void renderGameReview() {
-        lichessMethodChoice();
-        boolean stockfish = Features.stockfishPatched();
-        if (stockfish) reviewDepthChoice();
-        if (stockfish) {
-            list.addView(header("Local Stockfish engines"));
-            list.addView(segments(new String[]{"Auto", "1", "2", "3", "4"}, GameReview.reviewEnginesSetting(),
-                GameReview::setReviewEngines), cardParams());
-            list.addView(caption(Strings.t("More engines finish sooner but use more memory.") + " "
-                + Strings.t("Auto runs") + " " + GameReview.reviewEngines(this) + "."));
+        reviewSourcesChoice();
+
+        if (Features.stockfishPatched()) {
+            boolean hasLite = GameReview.hasLiteBinary(this);
+            boolean lite = hasLite && GameReview.liteEngine();
+            int offset = lite ? 1 : 0;
+            int depth = Math.max(offset, GameReview.reviewDepthIndex());
+            String[] allNodeLabels = {"100k", "300k", "1M", "5M"};
+            list.addView(header("Local Stockfish"));
+
+            LinearLayout sf = card();
+            list.addView(sf, cardParams());
+
+            if (hasLite) {
+                sf.addView(inlineRow("Stockfish engine", lite ? "~2 MB" : "~100 MB",
+                    miniSegments(new String[]{"Lite", Strings.t("Full")}, lite ? 0 : 1, index -> {
+                        GameReview.setLiteEngine(index == 0);
+                        render();
+                    })));
+                sf.addView(divider(16));
+            }
+
+            String[] dNames = lite
+                ? new String[]{GameReview.REVIEW_DEPTH_NAMES[1], GameReview.REVIEW_DEPTH_NAMES[2], GameReview.REVIEW_DEPTH_NAMES[3]}
+                : GameReview.REVIEW_DEPTH_NAMES;
+            String[] dNodes = lite
+                ? new String[]{"300k", "1M", "5M"}
+                : allNodeLabels;
+            sf.addView(depthTrackRow("Depth", dNames, dNodes, depth - offset, index -> {
+                GameReview.setReviewDepthIndex(index + offset);
+                render();
+            }));
+            sf.addView(divider(16));
+
+            int workers = GameReview.reviewEnginesSetting();
+            String workerText = workers == 0 ? Strings.t("Auto") : String.valueOf(workers);
+            sf.addView(inlineRow("Local Stockfish engines", null, stepper(workerText, workers > 0, workers < 4,
+                () -> { GameReview.setReviewEngines(workers - 1); render(); },
+                () -> { GameReview.setReviewEngines(workers + 1); render(); })));
         }
+
+        lichessMethodChoice();
 
         list.addView(header("Saved reviews"));
         int saved = GameReview.savedReviews();
-        if (saved > 0) {
-            LinearLayout reviews = card();
-            list.addView(reviews, cardParams());
-            String savedLabel = saved == 1 ? Strings.t("1 game") : saved + " " + Strings.t("games");
-            reviews.addView(actionRow("Delete saved reviews", savedLabel, () -> {
-                GameReview.deleteSavedReviews();
-                render();
-            }));
-        }
-
-        list.addView(caption("Reviews are saved on this phone and open straight away next time."));
+        LinearLayout reviews = card();
+        list.addView(reviews, cardParams());
+        String savedSub = saved > 0
+            ? (saved == 1 ? Strings.t("1 game") : saved + " " + Strings.t("games")) + " · " + Strings.t("Opens instantly")
+            : Strings.t("Reviews are saved on this phone and open straight away next time.");
+        reviews.addView(storageRow("Saved reviews", savedSub, saved > 0, () -> {
+            GameReview.deleteSavedReviews();
+            render();
+        }));
     }
 
     private void renderGreatMoves() {
@@ -1604,25 +1655,356 @@ public final class SettingsScreen extends ContextWrapper {
     private void lichessMethodChoice() {
         list.addView(header("Analyze with Lichess"));
         boolean board = GameReview.LICHESS_BOARD.equals(GameReview.lichessMethod());
-        list.addView(segments(new String[]{"Lichess's servers", "Analysis board"}, board ? 1 : 0,
+        list.addView(segments(
+            new String[]{"Lichess's servers", "Analysis board"},
+            new String[]{Strings.t("40/day"), Strings.t("No login")},
+            board ? 1 : 0,
             index -> GameReview.setLichessMethod(index == 1 ? GameReview.LICHESS_BOARD : GameReview.LICHESS_SERVERS)),
             cardParams());
-        list.addView(caption(board
-            ? "Opens on Lichess's analysis board; no account needed."
-            : "Lichess analyses for your account; 40 a day. Log in once."));
+    }
+
+    private void reviewSourcesChoice() {
+        GameReview.Mode[] all = GameReview.availableModes();
+        GameReview.Mode[] enabled = GameReview.enabledModes();
+        list.addView(header("Review sources"));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int topCount = all.length == 4 ? 2 : Math.min(3, all.length);
+        box.addView(reviewSourceRow(all, 0, topCount));
+        if (all.length > topCount) {
+            LinearLayout bottom = reviewSourceRow(all, topCount, all.length);
+            LinearLayout.LayoutParams bp = matchWrap();
+            bp.topMargin = dp(8);
+            box.addView(bottom, bp);
+        }
+        list.addView(box, cardParams());
+        list.addView(caption(enabled.length == 1
+            ? "Opens directly without asking. Tap another to show the chooser."
+            : "Pick one to review directly, or several to choose each time."));
+    }
+
+    private LinearLayout reviewSourceRow(GameReview.Mode[] modes, int start, int end) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = start; i < end; i++) {
+            GameReview.Mode mode = modes[i];
+            boolean on = GameReview.sourceEnabled(mode);
+            FrameLayout card = new FrameLayout(this);
+            card.setBackground(on
+                ? UiKit.ripple(this, 0xFF2D2B27, 12, accent | 0xFF000000)
+                : UiKit.ripple(this, 0xFF24221F, 12, 0xFF33302C));
+
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER_HORIZONTAL);
+            tile.setPadding(dp(8), dp(12), dp(8), dp(10));
+            tile.setAlpha(on ? 1f : 0.42f);
+
+            tile.addView(ReviewChooser.modeIcon(this, mode), new LinearLayout.LayoutParams(dp(28), dp(28)));
+
+            TextView name = text(ReviewChooser.modeTitle(mode), 12.5f, UiKit.TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setGravity(Gravity.CENTER);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams np = matchWrap();
+            np.topMargin = dp(7);
+            tile.addView(name, np);
+
+            TextView sub = text(ReviewChooser.modeBadge(mode), 10.5f, 0xFF8A8680);
+            sub.setGravity(Gravity.CENTER);
+            sub.setSingleLine(true);
+            LinearLayout.LayoutParams sp = matchWrap();
+            sp.topMargin = dp(1);
+            tile.addView(sub, sp);
+
+            card.addView(tile, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.TOP | Gravity.END);
+            cp.setMargins(0, dp(7), dp(7), 0);
+            card.addView(checkCircle(on), cp);
+
+            card.setOnClickListener(v -> {
+                if (GameReview.toggleSource(mode)) render();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > start) lp.setMarginStart(dp(8));
+            row.addView(card, lp);
+        }
+        return row;
+    }
+
+    private View checkCircle(boolean on) {
+        return new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path check = new Path();
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float cx = getWidth() / 2f, cy = getHeight() / 2f;
+                float r = Math.min(cx, cy) - dp(1);
+                if (on) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(accent | 0xFF000000);
+                    canvas.drawCircle(cx, cy, r, paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(1.6f));
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setStrokeJoin(Paint.Join.ROUND);
+                    paint.setColor(UiKit.contrast(accent));
+                    float s = r * 0.48f;
+                    check.reset();
+                    check.moveTo(cx - s, cy + s * 0.05f);
+                    check.lineTo(cx - s * 0.22f, cy + s * 0.78f);
+                    check.lineTo(cx + s * 1.02f, cy - s * 0.65f);
+                    canvas.drawPath(check, paint);
+                } else {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(1.2f));
+                    paint.setColor(0xFF57534E);
+                    canvas.drawCircle(cx, cy, r, paint);
+                }
+            }
+        };
+    }
+
+    private View inlineRow(String title, String summary, View control) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(15), dp(12), dp(14), dp(12));
+        row.setMinimumHeight(dp(56));
+        row.addView(texts(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.setMarginStart(dp(10));
+        row.addView(control, cp);
+        return row;
+    }
+
+    private View miniSegments(String[] names, int selected, OnIndex onIndex) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackground(UiKit.rounded(this, 0xFF181714, 9, 0xFF32302B));
+        row.setPadding(dp(3), dp(3), dp(3), dp(3));
+        for (int i = 0; i < names.length; i++) {
+            int index = i;
+            boolean chosen = i == selected;
+            TextView pill = text(names[i], 12.5f, chosen ? UiKit.contrast(accent) : 0xFF8A8680);
+            pill.setTypeface(chosen ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            pill.setGravity(Gravity.CENTER);
+            pill.setSingleLine(true);
+            pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+            pill.setBackground(chosen
+                ? UiKit.rounded(this, accent | 0xFF000000, 7, 0)
+                : UiKit.ripple(this, Color.TRANSPARENT, 7, 0));
+            pill.setOnClickListener(v -> onIndex.onIndex(index));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.setMarginStart(dp(2));
+            row.addView(pill, lp);
+        }
+        return row;
+    }
+
+    private View stepper(String label, boolean canMinus, boolean canPlus, Runnable onMinus, Runnable onPlus) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setBackground(UiKit.rounded(this, 0xFF181714, 11, 0xFF2F2D29));
+        box.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        box.addView(stepBtn(false, canMinus, onMinus), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView value = text(label, 13f, UiKit.TEXT);
+        value.setTypeface(Typeface.DEFAULT_BOLD);
+        value.setGravity(Gravity.CENTER);
+        value.setSingleLine(true);
+        value.setMinimumWidth(dp(64));
+        value.setPadding(dp(8), 0, dp(8), 0);
+        box.addView(value);
+        box.addView(stepBtn(true, canPlus, onPlus), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        return box;
+    }
+
+    private View stepBtn(boolean plus, boolean enabled, Runnable action) {
+        View btn = new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float cx = getWidth() / 2f, cy = getHeight() / 2f;
+                float half = dp(5);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.8f));
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setColor(enabled ? UiKit.TEXT : 0xFF5A5752);
+                canvas.drawLine(cx - half, cy, cx + half, cy, paint);
+                if (plus) canvas.drawLine(cx, cy - half, cx, cy + half, paint);
+            }
+        };
+        btn.setBackground(enabled
+            ? UiKit.ripple(this, 0xFF34322E, 8, 0xFF44413C)
+            : UiKit.rounded(this, 0xFF22201D, 8, 0xFF2E2C28));
+        if (enabled) btn.setOnClickListener(v -> action.run());
+        return btn;
+    }
+
+    private View depthTrackRow(String title, String[] names, String[] subs, int selected, OnIndex onIndex) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(15), dp(12), dp(15), dp(13));
+
+        TextView label = text(Strings.t(title), 14, UiKit.TEXT);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(label, matchWrap());
+
+        int count = names.length;
+        int[] current = {selected};
+        View track = new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF bar = new RectF();
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || count < 2) return;
+                float cy = h / 2f;
+                float stepW = w / count;
+                float startX = stepW / 2f;
+                float endX = w - stepW / 2f;
+                float barH = dp(8);
+
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xFF181714);
+                bar.set(startX, cy - barH / 2f, endX, cy + barH / 2f);
+                canvas.drawRoundRect(bar, barH / 2f, barH / 2f, paint);
+
+                float activeX = startX + (endX - startX) * current[0] / (float) (count - 1);
+                paint.setColor(accent | 0xFF000000);
+                bar.set(startX, cy - barH / 2f, activeX, cy + barH / 2f);
+                canvas.drawRoundRect(bar, barH / 2f, barH / 2f, paint);
+
+                float dotR = dp(4.5f);
+                for (int i = 0; i < count; i++) {
+                    float x = startX + (endX - startX) * i / (float) (count - 1);
+                    if (i == current[0]) {
+                        paint.setColor(UiKit.SURFACE);
+                        canvas.drawCircle(x, cy, dp(12.5f), paint);
+                        paint.setColor(accent | 0xFF000000);
+                        canvas.drawCircle(x, cy, dp(10f), paint);
+                        paint.setColor(UiKit.contrast(accent));
+                        canvas.drawCircle(x, cy, dp(3.5f), paint);
+                    } else {
+                        paint.setColor(UiKit.SURFACE);
+                        canvas.drawCircle(x, cy, dotR + dp(2), paint);
+                        paint.setColor(i < current[0] ? (accent | 0xFF000000) : 0xFF4A4741);
+                        canvas.drawCircle(x, cy, dotR, paint);
+                    }
+                }
+            }
+        };
+        track.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+                if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(action != MotionEvent.ACTION_UP);
+                float w = v.getWidth();
+                if (w > 0 && count > 1) {
+                    float stepW = w / count;
+                    float startX = stepW / 2f;
+                    float span = w - stepW;
+                    float ratio = span > 0 ? (event.getX() - startX) / span : 0f;
+                    int idx = Math.max(0, Math.min(count - 1, Math.round(ratio * (count - 1))));
+                    if (idx != current[0]) {
+                        current[0] = idx;
+                        v.invalidate();
+                    }
+                    if (action == MotionEvent.ACTION_UP && current[0] != selected) {
+                        int chosen = current[0];
+                        v.post(() -> onIndex.onIndex(chosen));
+                    }
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL && current[0] != selected) {
+                int chosen = current[0];
+                v.post(() -> onIndex.onIndex(chosen));
+                return true;
+            }
+            return false;
+        });
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        tp.topMargin = dp(6);
+        col.addView(track, tp);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < count; i++) {
+            int idx = i;
+            boolean chosen = i == selected;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(dp(2), dp(2), dp(2), dp(2));
+            cell.setBackground(UiKit.ripple(this, Color.TRANSPARENT, 8, 0));
+
+            TextView name = text(Strings.t(names[i]), 12f, chosen ? UiKit.TEXT : 0xFF8A8680);
+            name.setTypeface(chosen ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            name.setGravity(Gravity.CENTER);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(name);
+
+            if (subs != null && i < subs.length && subs[i] != null) {
+                TextView sub = text(subs[i], 10.5f, chosen ? 0xFFB5B2AB : 0xFF68655F);
+                sub.setTypeface(Typeface.MONOSPACE);
+                sub.setGravity(Gravity.CENTER);
+                cell.addView(sub);
+            }
+            cell.setOnClickListener(v -> onIndex.onIndex(idx));
+            labels.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(labels, matchWrap());
+        return col;
     }
 
     private void reviewDepthChoice() {
+        boolean lite = GameReview.hasLiteBinary(this) && GameReview.liteEngine();
+        int offset = lite ? 1 : 0;
+        int depth = Math.max(offset, GameReview.reviewDepthIndex());
+        String[] allNodes = {"100k", "300k", "1M", "5M"};
+        String[] dNames = lite
+            ? new String[]{GameReview.REVIEW_DEPTH_NAMES[1], GameReview.REVIEW_DEPTH_NAMES[2], GameReview.REVIEW_DEPTH_NAMES[3]}
+            : GameReview.REVIEW_DEPTH_NAMES;
+        String[] dNodes = lite ? new String[]{"300k", "1M", "5M"} : allNodes;
         list.addView(header("Local Stockfish depth"));
-        int depth = GameReview.reviewDepthIndex();
-        list.addView(segments(GameReview.REVIEW_DEPTH_NAMES, depth, GameReview::setReviewDepthIndex), cardParams());
-        String[] meaning = {
-            "The quickest: 100,000 positions a move.",
-            "300,000 positions a move, as Lichess's own automatic analysis.",
-            "1,000,000 positions a move, what Lichess spends when you ask it to analyse. About three times as long as Standard.",
-            "5,000,000 positions a move, the most. About five times as long as Deep.",
-        };
-        list.addView(caption(Strings.t(meaning[depth]) + " " + Strings.t("Works offline on this phone.")));
+        LinearLayout box = card();
+        box.addView(depthTrackRow("Depth", dNames, dNodes, depth - offset, index -> {
+            GameReview.setReviewDepthIndex(index + offset);
+            render();
+        }));
+        list.addView(box, cardParams());
+    }
+
+    private View storageRow(String title, String summary, boolean canClear, Runnable onClear) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(15), dp(13), dp(14), dp(13));
+        row.setMinimumHeight(dp(58));
+        row.addView(texts(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (canClear) {
+            TextView btn = text(Strings.t("Clear"), 12.5f, 0xFFE87C75);
+            btn.setTypeface(Typeface.DEFAULT_BOLD);
+            btn.setPadding(dp(13), dp(7), dp(13), dp(7));
+            btn.setBackground(UiKit.ripple(this, 0x24E06C65, 9, 0x48E06C65));
+            btn.setOnClickListener(v -> onClear.run());
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bp.setMarginStart(dp(10));
+            row.addView(btn, bp);
+        }
+        return row;
     }
 
     private void renderComputerReview() {
@@ -2344,26 +2726,51 @@ public final class SettingsScreen extends ContextWrapper {
     }
 
     private View segments(String[] names, int selected, OnIndex onIndex) {
-        LinearLayout row = card();
+        return segments(names, null, selected, onIndex);
+    }
+
+    private View segments(String[] names, String[] subs, int selected, OnIndex onIndex) {
+        LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackground(UiKit.rounded(this, 0xFF181714, 12, 0xFF2F2D29));
         row.setPadding(dp(4), dp(4), dp(4), dp(4));
+        int ink = UiKit.contrast(accent);
+        int subInk = (ink & 0x00FFFFFF) | 0xCC000000;
         for (int i = 0; i < names.length; i++) {
             int index = i;
             boolean chosen = i == selected;
-            TextView pill = text(Strings.t(names[i]), 13, chosen ? UiKit.contrast(accent) : UiKit.MUTED);
-            pill.setTypeface(chosen ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            LinearLayout pill = new LinearLayout(this);
+            pill.setOrientation(LinearLayout.VERTICAL);
             pill.setGravity(Gravity.CENTER);
-            pill.setSingleLine(true);
-            pill.setEllipsize(TextUtils.TruncateAt.END);
-            pill.setPadding(dp(4), dp(9), dp(4), dp(9));
+            pill.setPadding(dp(6), dp(subs != null ? 8 : 9), dp(6), dp(subs != null ? 8 : 9));
             pill.setBackground(chosen
-                ? UiKit.rounded(this, accent | 0xFF000000, 10, 0)
-                : UiKit.ripple(this, Color.TRANSPARENT, 10, 0));
+                ? UiKit.rounded(this, accent | 0xFF000000, 9, 0)
+                : UiKit.ripple(this, Color.TRANSPARENT, 9, 0));
+
+            TextView title = text(Strings.t(names[i]), 13, chosen ? ink : 0xFF8A8680);
+            title.setTypeface(chosen ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            title.setGravity(Gravity.CENTER);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            pill.addView(title);
+
+            if (subs != null && i < subs.length && subs[i] != null) {
+                TextView sub = text(subs[i], 10.5f, chosen ? subInk : 0xFF68655F);
+                sub.setGravity(Gravity.CENTER);
+                sub.setSingleLine(true);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sp.topMargin = dp(1);
+                pill.addView(sub, sp);
+            }
+
             pill.setOnClickListener(view -> {
                 onIndex.onIndex(index);
                 render();
             });
-            row.addView(pill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.setMarginStart(dp(4));
+            row.addView(pill, lp);
         }
         return row;
     }
@@ -2614,9 +3021,10 @@ public final class SettingsScreen extends ContextWrapper {
     }
 
     private TextView header(String value) {
-        TextView header = text(Strings.t(value), 12.5f, UiKit.MUTED);
+        TextView header = text(Strings.t(value).toUpperCase(Locale.ROOT), 11f, 0xFF8A8680);
         header.setTypeface(Typeface.DEFAULT_BOLD);
-        header.setPadding(dp(20), dp(22), dp(20), dp(8));
+        header.setLetterSpacing(0.08f);
+        header.setPadding(dp(20), dp(20), dp(20), dp(8));
         return header;
     }
 

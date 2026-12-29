@@ -31,12 +31,13 @@
 
 ## Highlights
 
-33 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
+34 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
 
 - **Multi-language Patch UI (10 languages + Auto)** — **Auto** plus **English, Tiếng Việt, Русский, Español, 中文, Português, Français, Deutsch, हिन्दी, and Bahasa Indonesia**, switchable live under **More → Showshin's Patches → General → Language** without restarting the app.
 - **Account switcher** — Hold your profile picture on the Home screen (or open **Showshin's Patches → Account switcher**) to switch between locally saved Chess.com accounts. Sessions stay 100% local in `no_backup` encrypted with **Android Keystore (AES-256-GCM)**, passwords (`pref_password`) are never saved, and an automatic 24-hour check notifies you if an inactive session expires. *(**ToS notice:** Chess.com's Terms of Service allow **one account per person** unless approved; keeping or switching between many accounts is strongly discouraged.)*
-- **Unlimited Game Review** — Choose between **Chess.com**, **Local Stockfish 19** (offline on your phone, accelerated with sequential Lichess Cloud Eval prefetch), **Stockfish on your computer** (over Wi-Fi via `sf-bridge`), **Lichess** (servers or in-app board), or **Chessigma** (in-app WebView via Chessigma's public API, no login required). Reviews are saved locally.
+- **Unlimited Game Review** — Choose which review sources appear (**Chess.com**, **Local Stockfish 19 Full / Lite**, **Stockfish on your computer**, **Lichess**, or **Chessigma**). Picking a single source opens it directly without a chooser dialog; reviews are saved locally.
 - **Offline Tactical Coach commentary (built into Unlimited Game Review)** — 100% offline tactical explanations across 10 languages, board highlights, and all 13 native animated coach expressions in Stockfish and Lichess Game Reviews.
+- **Stockfish analysis** — Offline Stockfish 19 arrows and eval bar in Game Explorer / post-game analysis, plus an optional **Show against bots** toggle (off by default; live games and puzzles remain blocked by the fair-play gate).
 - **Lichess Puzzles + Sync Elo** — play millions of Lichess puzzles offline in Chess.com's puzzle screen with local Glicko-2 rating, with **Lichess login** and one-tap **Sync Elo** from **Lichess** or your signed-in **Chess.com** account (`Puzzle` / `Rapid` / `Blitz`).
 - **Google sign-in (MicroG-RE)** — restores Google account sign-in on non-root patched installs via MicroG-RE (while automatically leaving native Google Play Services untouched on root mounts).
 - **Prefer IPv4** — Sorts IPv4 ahead of IPv6 (keeping IPv6 as fallback) in OkHttp's system DNS lookup and Lichess requests to eliminate 10–50s loading stalls on networks with broken IPv6 routes.
@@ -44,7 +45,7 @@
 - **Game Review on your computer & Network Scan** — Offload Stockfish 19 analysis to your PC or remote Node.js host (`sf-bridge`, included in [bridge/](bridge/README.md) with pre-warmed Stockfish & `batch 1` WAN chunking) with automatic subnet discovery, depth/thread presets, parallel search on ≥8-thread PCs, and built-in benchmark.
 - **Arrows in reviews & games + All-square coordinates** — Draw arrows and highlight squares in live, bot/coach, and Game Review / Analysis boards, plus optional subtle `a1–h8` coordinates on every square.
 - **Discord Rich Presence** — OAuth2 + PKCE straight from the phone (no password typed into Chess.com, no PC required).
-- **Board, Theme & Layout** — Custom accent colors, board colors, **Unlock all themes** (all boards, piece sets and sounds, including event/award locks), Arcade animations, custom Home screen & bottom bar, Disable `FLAG_SECURE` (screenshots & screen recording), Clone Chess.com (`com.chess.showshin`).
+- **Board, Theme & Layout** — **AMOLED black** pure `#000000` theme, full web-matched **Arcade animations**, custom accent colors, board colors, **Unlock all themes** (all boards, piece sets and sounds, including event/award locks), custom Home screen & bottom bar, Disable `FLAG_SECURE` (screenshots & screen recording), Clone Chess.com (`com.chess.showshin`).
 - **Unlock, Privacy & Less Clutter** — Unlock all bots, Unlimited Play Coach, Unlock Premium content, time controls under a minute (down to 10s), **Disable telemetry** (blocks AppsFlyer, Facebook AppEvents, Firebase Analytics/Performance/Crashlytics & navigation tracking to save battery while keeping push notifications), Hide Premium-only content, Limits as toasts, No ads, No rating prompts, Global Crash Handler, App logs, and in-app **Report a bug / Request a feature** form to GitHub Issues.
 
 > **Root mount note:** Android keeps the stock app's manifest on a root mount, so **Showshin's Patches** and Lichess login open in a dialog there. Separate screens (App logs, Crash screen, Discord login, and Lichess/Chessigma in-app WebViews) require a normal non-root install.
@@ -57,19 +58,28 @@ This bundle is strictly for post-game analysis (Game Review, analysis boards, fi
 
 Non-root patched and cloned installs use a new APK signature, so Google/Facebook/Apple native sign-in won't authenticate directly unless you root-mount over the stock APK. Add a password to your Chess.com account once at [chess.com](https://www.chess.com) (**Settings → Account**), then log in with email/username and password.
 
-## Building
+## Build & Testing
 
-Requires **JDK 21+**, **Android SDK** (`ANDROID_HOME`), and GitHub Packages credentials with `read:packages` (`gpr.user`/`gpr.key` in `~/.gradle/gradle.properties` or `GITHUB_ACTOR`/`GITHUB_TOKEN` environment variables):
+Requires **JDK 17**, **Android SDK** (`ANDROID_HOME`), and GitHub Packages credentials with `read:packages` (`gpr.user`/`gpr.key` in `~/.gradle/gradle.properties` or `GITHUB_ACTOR`/`GITHUB_TOKEN` environment variables):
 
 ```bash
-./gradlew :patches:buildAndroid :patches:generatePatchesList
+./gradlew :patches:clean :patches:buildAndroid :patches:generatePatchesList
 ```
 
 The built bundle is written to `patches/build/libs/patches-<version>.mpp` and updates `patches-list.json`.
 
-## Credits
+**Testing on [Soalth](https://github.com/Showshin/Soalth):** Runtime UI, patch verification, and regression testing are built and tested on [**Soalth**](https://github.com/Showshin/Soalth) — my minimalist, high-performance Android Emulator Studio built with Rust, Tauri 2, and React.
 
-Licensed under **GNU General Public License v3.0** ([LICENSE](LICENSE)).
+## License
+
+This project is open source and licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
+
+If you fork, redistribute, or reuse code from **Showshin's Patches**, you must:
+- Credit **Showshin** and link back to [Showshin/Showshin-Patches](https://github.com/Showshin/Showshin-Patches).
+- Keep the original copyright and license notices intact.
+- Distribute your modified or derivative work under the same **GPL-3.0** license with full source code available.
+
+## Credits
 
 - Built upon [Quwi's Patches](https://github.com/quwi26/Quwis-Patches) (GPL-3.0) and [Noam's Morphe Patches](https://github.com/ImNoammm/Noams-Morphe-Patches) (GPL-3.0).
 - Includes contributions originally ported from [Prathxm-Patches](https://github.com/PrathxmOp/Prathxm-Patches) (GPL-3.0), [hyzor-morphe-patches](https://github.com/hyzor/hyzor-morphe-patches) (GPL-3.0), and [ArchiveTune](https://github.com/rukamori/ArchiveTune) (GPL-3.0).
