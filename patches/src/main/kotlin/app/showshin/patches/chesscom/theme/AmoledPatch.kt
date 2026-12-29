@@ -45,7 +45,7 @@ private val ROLES = mapOf(
 
 @Suppress("unused")
 val amoledPatch = bytecodePatch(
-    name = "AMOLED black",
+    name = "AMOLED Black",
     description = "Pure black backgrounds instead of chess.com's dark gray, in the newer and the " +
         "older screens. Switch it in Showshin's Patches → Board & Look (then restart the app).",
 ) {

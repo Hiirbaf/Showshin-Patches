@@ -169,7 +169,7 @@ public final class ReviewChooser {
 
         LinearLayout sheet = new LinearLayout(context);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(UiKit.rounded(context, UiKit.SURFACE, 18, UiKit.LINE));
+        sheet.setBackground(UiKit.rounded(context, UiKit.surface(), 18, UiKit.line()));
         sheet.setClipToOutline(true);
         sheet.setPadding(Utils.dp(14), Utils.dp(16), Utils.dp(14), Utils.dp(14));
 
@@ -212,7 +212,7 @@ public final class ReviewChooser {
     private static View buildTile(Context context, GameReview.Mode mode, boolean isLast, int accent, OnPick onPick) {
         int color = accentColor(mode);
         FrameLayout card = new FrameLayout(context);
-        card.setBackground(UiKit.ripple(context, UiKit.ELEVATED, 14, 0));
+        card.setBackground(UiKit.ripple(context, UiKit.elevated(), 14, 0));
 
         LinearLayout tile = new LinearLayout(context);
         tile.setOrientation(LinearLayout.VERTICAL);

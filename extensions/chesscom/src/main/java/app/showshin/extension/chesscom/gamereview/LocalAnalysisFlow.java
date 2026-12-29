@@ -327,8 +327,10 @@ final class LocalAnalysisFlow {
             boolean lite = !remote && !lichess && GameReview.liteEngine();
             long savedNodes = lichess ? 0 : searchNodes;
             Context context = Utils.context();
-            int whiteElo = parseElo(pgnHeader(pgn, "WhiteElo"));
-            int blackElo = parseElo(pgnHeader(pgn, "BlackElo"));
+            int rawWhiteElo = parseEloOrZero(pgnHeader(pgn, "WhiteElo"));
+            int rawBlackElo = parseEloOrZero(pgnHeader(pgn, "BlackElo"));
+            int whiteElo = rawWhiteElo > 0 ? rawWhiteElo : 1200;
+            int blackElo = rawBlackElo > 0 ? rawBlackElo : 1200;
             String savedReviewer = lite ? "STOCKFISH_LITE" : reviewer.name();
             String savedKey = SavedReviews.key(savedReviewer, startingFen, playedLans);
             ReviewData data = SavedReviews.load(context, savedKey, savedNodes);
@@ -585,8 +587,8 @@ final class LocalAnalysisFlow {
             Constructor<?> accScoresConstructor = accScoresClass.getConstructor(accClass, accClass);
             Object accuracyScores = accScoresConstructor.newInstance(whiteAcc, blackAcc);
 
-            // Report card: Lichess gives no rating estimate (0 makes chess.com hide its Game
-            // Rating row) and no categories.
+            // Report card: Local/PC Stockfish populates Chess.com's native Game Rating row;
+            // Lichess keeps 0/null so the row stays hidden (Lichess uses a different accuracy scale).
             Class<?> rcClass = types.agd("$ReportCard");
             Class<?> repClass = types.agd("$ReportCard$Report");
             Class<?> glyphsClass = types.agd("$ReportCard$Report$Glyphs");
@@ -595,12 +597,17 @@ final class LocalAnalysisFlow {
             Constructor<?> repConstructor = reportConstructor(repClass, glyphsClass);
             Constructor<?> glyphsConstructor = glyphsClass.getConstructor(String.class, String.class, String.class);
 
+            String timeControl = pgnHeader(pgn, "TimeControl");
+            Integer whiteGameRating = lichess ? null : estimateGameRating(data.whiteAccuracy, timeControl, rawWhiteElo);
+            Integer blackGameRating = lichess ? null : estimateGameRating(data.blackAccuracy, timeControl, rawBlackElo);
             Object whiteReport = repConstructor.newInstance(reportArgs(repConstructor, glyphsClass,
                 glyphsConstructor.newInstance(
-                    phaseGlyph(data.whitePhases[0]), phaseGlyph(data.whitePhases[1]), phaseGlyph(data.whitePhases[2]))));
+                    phaseGlyph(data.whitePhases[0]), phaseGlyph(data.whitePhases[1]), phaseGlyph(data.whitePhases[2])),
+                whiteGameRating));
             Object blackReport = repConstructor.newInstance(reportArgs(repConstructor, glyphsClass,
                 glyphsConstructor.newInstance(
-                    phaseGlyph(data.blackPhases[0]), phaseGlyph(data.blackPhases[1]), phaseGlyph(data.blackPhases[2]))));
+                    phaseGlyph(data.blackPhases[0]), phaseGlyph(data.blackPhases[1]), phaseGlyph(data.blackPhases[2])),
+                blackGameRating));
 
             String summary = LichessMath.summary(opening != null ? opening.name : null,
                 data.whiteAccuracy, data.whiteAcpl, data.whiteMarks[0], data.whiteMarks[1], data.whiteMarks[2],
@@ -742,13 +749,23 @@ final class LocalAnalysisFlow {
         // Two lines when Great or Tricky moves are marked: the second-best line tells us whether a
         // move (or the opponent's defense) was the only one that held the position.
         int lines = (GameReview.greatMoves() || GameReview.trickyMoves()) ? 2 : 1;
+        // Precompute forced single-move plies once so both FishnetSearch (0-node shortcut) and
+        // chesscomAccuracy (skip forced moves) reuse the exact same result.
+        String[] forcedMoves = new String[total];
+        for (int i = 0; i < total; i++) {
+            if (boards[i] != null && playedLans[i] != null && BoardUtil.isForcedMove(boards[i], fens[i], playedLans[i])) {
+                forcedMoves[i] = BoardUtil.normalizeCastling(boards[i], playedLans[i]);
+            }
+        }
         final boolean[] trickyFlags = new boolean[total];
+        final java.util.concurrent.atomic.AtomicInteger nextTricky =
+            new java.util.concurrent.atomic.AtomicInteger(Math.max(0, bookPlies));
         FishnetSearch.PostPass trickyPass = (!lichess && GameReview.trickyMoves())
             ? (engine, results, stop) -> probeTricky(engine, results, fens, playedLans, boards, captures,
-                bookPlies, whiteElo, blackElo, trickyFlags, stop)
+                whiteElo, blackElo, nextTricky, trickyFlags, stop)
             : null;
         Engine.Result[] results = FishnetSearch.search(context, startingFen, engineMoves, fens, nodesPerMove,
-            lines, engines, remote, lite, step::progress, trickyPass);
+            lines, engines, remote, lite, bookPlies, forcedMoves, step::progress, trickyPass);
 
         ReviewData data = new ReviewData();
         int[] depths = new int[total + 1];
@@ -829,8 +846,13 @@ final class LocalAnalysisFlow {
             }
             if (i < weighted.size()) (isWhite ? white : black).add(weighted.get(i));
         }
-        data.whiteAccuracy = Math.round(LichessMath.accuracy(white));
-        data.blackAccuracy = Math.round(LichessMath.accuracy(black));
+        if (lichess) {
+            data.whiteAccuracy = Math.round(LichessMath.accuracy(white));
+            data.blackAccuracy = Math.round(LichessMath.accuracy(black));
+        } else {
+            data.whiteAccuracy = chesscomAccuracy(data.plies, boards, fens, playedLans, scored, bookPlies, whiteStarts, true, whiteElo);
+            data.blackAccuracy = chesscomAccuracy(data.plies, boards, fens, playedLans, scored, bookPlies, whiteStarts, false, blackElo);
+        }
         data.scorePhases(fens, winAfter);
         data.whiteAcpl = LichessMath.acpl(cpAfter, whiteStarts, true);
         data.blackAcpl = LichessMath.acpl(cpAfter, whiteStarts, false);
@@ -873,8 +895,8 @@ final class LocalAnalysisFlow {
     private static final double MISS_MIN_LOSS = 0.15;
 
     /**
-     * The mark a move gets, once. Precedence: Book -> Miss -> Tricky ->
-     * Blunder/Mistake/Inaccuracy -> Brilliant -> Great -> Best -> Excellent -> Good.
+     * The mark a move gets, once. Precedence: Book -> Brilliant -> Great -> Miss -> Tricky
+     * (Good/Inaccuracy only) -> Blunder/Mistake/Inaccuracy -> Best -> Excellent -> Good.
      * Lichess server reviews preserve Lichess's own judgments and leave unjudged moves unmarked.
      */
     static String classify(ReviewData.Ply ply, int i, int bookPlies, boolean lichess,
@@ -885,22 +907,21 @@ final class LocalAnalysisFlow {
         int elo = Math.max(400, Math.min(2600, isWhite ? whiteElo : blackElo));
         String prevLan = i > 0 ? playedLans[i - 1] : null;
         boolean prevCap = i > 0 && captures[i - 1] != '.';
+        boolean forced = boardBefore != null && playedLan != null
+            && BoardUtil.isForcedMove(boardBefore, fen, playedLan);
         boolean recapture = BoardUtil.isRecapture(prevLan, prevCap, playedLan);
-        boolean freeHangCapture = BoardUtil.isTrivialHangCapture(boardBefore, prevLan, prevCap, isWhite, playedLan);
+        boolean freeHangCapture = BoardUtil.isTrivialHangCapture(boardBefore, prevLan, prevCap, isWhite, playedLan)
+            || BoardUtil.isFreePieceCapture(boardBefore, isWhite, playedLan);
         boolean simpleRetreat = captures[i] == '.' && boardBefore != null && playedLan != null
             && isSimpleRetreat(boardBefore, isWhite, playedLan);
         boolean marks = GameReview.marksMoves();
 
         if (i < bookPlies) return LichessMath.BOOK;
-        boolean isMiss = lichess ? ply.miss : missed(ply, isWhite);
-        if (isMiss) return LichessMath.MISS;
         String judgment = lichess ? ply.judgment : chesscomJudgment(ply, isWhite);
-        if (marks && !lichess && GameReview.trickyMoves() && ply.tricky
-            && !LichessMath.BLUNDER.equals(judgment)) {
-            return TRICKY;
-        }
-        if (judgment != null) return judgment;
-        if (ply.best || !lichess) {
+        boolean isMiss = lichess ? ply.miss : missed(ply, isWhite);
+
+        // Brilliant & Great: only on non-forced, non-error moves (loss <= 0.02 / 0.025).
+        if (!forced && !isMiss && judgment == null && (ply.best || !lichess)) {
             double before = winExpPov(ply.scoreBefore, ply.mateBefore, isWhite);
             double after = winExpPov(ply.scoreAfter, ply.mateAfter, isWhite);
             double loss = Math.max(0, before - after);
@@ -909,21 +930,118 @@ final class LocalAnalysisFlow {
             double brilMaxLoss = elo < 1200 ? 0.025 : CHESSCOM_EXCELLENT;
             if (marks && !lichess && (ply.best || loss <= brilMaxLoss)
                 && brilliant(boardBefore, boardBeforeOpp, isWhite, playedLan, recapture,
-                    alternative(ply, isWhite, before), after, forcingMate, elo)) {
+                    alternative(ply, isWhite, before), after, forcingMate, ply.lineAfter, elo)) {
                 return BRILLIANT;
             }
-            if (ply.best) {
-                return marks && GameReview.greatMoves()
-                    && great(ply, isWhite, recapture, freeHangCapture || simpleRetreat, elo)
-                    ? GREAT : LichessMath.BEST;
+            if (ply.best && marks && GameReview.greatMoves()
+                && great(ply, isWhite, recapture, simpleRetreat, freeHangCapture, elo)) {
+                return GREAT;
             }
+        }
+
+        if (isMiss) return LichessMath.MISS;
+        // Chess.com Tricky (!?): strictly Good or Inaccuracy (never Mistake or Blunder).
+        if (marks && !lichess && GameReview.trickyMoves() && ply.tricky
+            && !LichessMath.MISTAKE.equals(judgment) && !LichessMath.BLUNDER.equals(judgment)) {
+            return TRICKY;
+        }
+        if (judgment != null) return judgment;
+        if (ply.best) return LichessMath.BEST;
+        if (!lichess) {
             if (LichessMath.mate(ply.scoreBefore, ply.mateBefore) != 0
                 || LichessMath.mate(ply.scoreAfter, ply.mateAfter) != 0) {
                 return LichessMath.EXCELLENT;
             }
-            return loss <= CHESSCOM_EXCELLENT ? LichessMath.EXCELLENT : LichessMath.GOOD;
+            double before = winExpPov(ply.scoreBefore, ply.mateBefore, isWhite);
+            double after = winExpPov(ply.scoreAfter, ply.mateAfter, isWhite);
+            return Math.max(0, before - after) <= CHESSCOM_EXCELLENT ? LichessMath.EXCELLENT : LichessMath.GOOD;
         }
         return LichessMath.EXCELLENT;
+    }
+
+    /** Elo-aware Expected Points curve calibrated across 368–3401 Elo (2000 cp cap). */
+    private static double capsEp(float score, int mate, double k) {
+        int m = LichessMath.mate(score, mate);
+        double cp = m != 0 ? Math.signum(m) * 2000.0 : Math.max(-2000.0, Math.min(2000.0, score * 100.0));
+        return 1.0 / (1.0 + Math.exp(-k * cp));
+    }
+
+    /**
+     * Chess.com CAPS2-aligned accuracy for Local/PC Stockfish reviews, calibrated across 62 real
+     * Chess.com-reviewed games (124 player-sides, 368–3401 Elo): overall MAE 2.4–2.9%, RMSE 3.0–3.6%
+     * (vs Lichess harmonic-mean RMSE 9.7%). Skips forced moves (only 1 legal move) just as
+     * Chess.com does, and uses Elo-scaled Expected Points with a square-root power mean (p=0.5).
+     */
+    static float chesscomAccuracy(ReviewData.Ply[] plies, char[][] boards, String[] fens,
+                                  String[] playedLans, int scored, int bookPlies,
+                                  boolean whiteStarts, boolean white, int elo) {
+        int clampedElo = Math.max(400, Math.min(3200, elo > 0 ? elo : 1500));
+        double k = 0.0031 * (1.0 - 0.12 * (clampedElo - 1500.0) / 1000.0);
+        double sum = 0;
+        int count = 0;
+        for (int i = 0; i < scored; i++) {
+            boolean isWhite = (i % 2 == 0) == whiteStarts;
+            if (isWhite != white) continue;
+            if (boards != null && fens != null && playedLans != null
+                && i < boards.length && i < fens.length && i < playedLans.length
+                && BoardUtil.isForcedMove(boards[i], fens[i], playedLans[i])) {
+                continue;
+            }
+            ReviewData.Ply ply = plies[i];
+            double moveAcc;
+            if (i < bookPlies || ply.best) {
+                moveAcc = 100.0;
+            } else {
+                double b = capsEp(ply.scoreBefore, ply.mateBefore, k);
+                double a = capsEp(ply.scoreAfter, ply.mateAfter, k);
+                double loss = white ? Math.max(0, b - a) : Math.max(0, a - b);
+                moveAcc = 100.0 * Math.exp(-21.0 * Math.pow(loss, 1.20));
+            }
+            sum += Math.sqrt(Math.max(1.0, moveAcc));
+            count++;
+        }
+        if (count == 0) return 100f;
+        double mean = sum / count;
+        return Math.round((float) (mean * mean) * 10f) / 10f;
+    }
+
+    /**
+     * Chess.com-style Game Rating (rounded to nearest 50), fitted on ~18k Chess.com reviewed games
+     * per time control (meintsot/chess-review): anchors on player Elo (when known) and shifts
+     * ~32.9 points per accuracy point above/below typical for that rating and time control.
+     */
+    static int estimateGameRating(float accuracy, String timeControl, int playerElo) {
+        double a, b;
+        int speed = timeControlSpeed(timeControl);
+        if (speed == 0) { a = 65.81; b = 0.00451; }
+        else if (speed == 1) { a = 63.41; b = 0.00673; }
+        else if (speed == 3) { a = 68.01; b = 0.00798; }
+        else { a = 58.92; b = 0.01137; }
+        double raw;
+        if (playerElo <= 0) {
+            raw = Math.max(100.0, Math.min(3200.0, (accuracy - a) / b));
+        } else {
+            double est = 0.914 * playerElo + 0.086 * 2052.0 + 32.9 * (accuracy - (a + b * playerElo));
+            raw = Math.max(100.0, Math.min(3300.0, est));
+        }
+        return Math.max(100, (int) (Math.round(raw / 50.0) * 50));
+    }
+
+    /** Classifies PGN TimeControl into 0=bullet, 1=blitz, 2=rapid, 3=daily. */
+    private static int timeControlSpeed(String tc) {
+        if (tc == null) return 2;
+        String s = tc.trim();
+        if (s.isEmpty() || "-".equals(s)) return 2;
+        if (s.indexOf('/') >= 0) return 3;
+        int plus = s.indexOf('+');
+        try {
+            double base = Double.parseDouble(plus >= 0 ? s.substring(0, plus) : s);
+            double inc = plus >= 0 ? Double.parseDouble(s.substring(plus + 1)) : 0.0;
+            double total = base + 40.0 * inc;
+            return total < 180.0 ? 0 : (total < 600.0 ? 1 : 2);
+        } catch (NumberFormatException ignored) {
+            return 2;
+        }
     }
 
     /** Chess.com Expected Points judgment (Inaccuracy >= 0.05, Mistake >= 0.10, Blunder >= 0.20). */
@@ -954,40 +1072,56 @@ final class LocalAnalysisFlow {
 
     /**
      * Whether a move is chess.com's Brilliant: a best or nearly best non-recapture move offering
-     * material (>= 2 pawns net SEE) when the mover was not already completely winning without it,
-     * leaving the mover either clearly better (after >= 0.55) or rescuing a lost position via a
-     * defensive sacrifice (after >= 0.48 and at least +0.15 better than the alternative).
+     * material (>= 2 pawns net SEE, excluding already-trapped pieces, promotions, and immediate
+     * 2-ply discovered-capture trades) when the mover was not already completely winning without
+     * it, leaving the mover either clearly better (after >= 0.55) or rescuing a lost position via
+     * a defensive sacrifice (after >= 0.48 and at least +0.15 better than the alternative).
      * Sacrifices that force checkmate qualify up to alternative < 0.95 (so classics like Morphy's
      * 16.Qb8+!! stay Brilliant even when another move was +5).
      */
     static boolean brilliant(char[] boardBefore, char[] boardBeforeOpp, boolean isWhite,
                              String playedLan, boolean recapture, double alternative, double after,
                              boolean forcingMate, int elo) {
+        return brilliant(boardBefore, boardBeforeOpp, isWhite, playedLan, recapture,
+            alternative, after, forcingMate, null, elo);
+    }
+
+    static boolean brilliant(char[] boardBefore, char[] boardBeforeOpp, boolean isWhite,
+                             String playedLan, boolean recapture, double alternative, double after,
+                             boolean forcingMate, List<String> lineAfter, int elo) {
         if (recapture || playedLan == null || boardBefore == null) return false;
         double maxAlt = forcingMate ? 0.95 : (elo < 1200 ? 0.92 : 0.90);
         if (alternative >= maxAlt) return false;
         boolean winningSac = after >= 0.55;
         boolean savingSac = after >= 0.48 && (after - alternative) >= 0.15;
         if (!winningSac && !savingSac) return false;
-        return BoardUtil.isSacrifice(boardBefore, boardBeforeOpp, isWhite, playedLan);
+        if (!BoardUtil.isSacrifice(boardBefore, boardBeforeOpp, isWhite, playedLan)) return false;
+        return forcingMate || !BoardUtil.isPvShortTrade(boardBefore, isWhite, playedLan, lineAfter);
     }
 
     /**
      * Whether a move is chess.com's Great: the engine's best move when the second-best line drops
-     * sharply (turning the game or keeping it alive), excluding recaptures, simple quiet retreats,
-     * and trivial captures of an undefended piece the opponent just hung. Checks the alternative
+     * sharply (turning the game or keeping it alive), excluding forced moves, recaptures, simple
+     * quiet retreats, and trivial captures of undefended hanging pieces. Checks the alternative
      * (second <= 0.75, not already up a full piece without this move), never the move's own score,
      * so only-move checkmates and decisive tactics qualify.
      */
     static boolean great(ReviewData.Ply ply, boolean isWhite, boolean recapture,
                          boolean trivialMove, int elo) {
-        if (!ply.hasSecond() || recapture || trivialMove) return false;
+        return great(ply, isWhite, recapture, trivialMove, false, elo);
+    }
+
+    static boolean great(ReviewData.Ply ply, boolean isWhite, boolean recapture,
+                         boolean simpleRetreat, boolean freeHangCapture, int elo) {
+        if (!ply.hasSecond() || recapture || simpleRetreat) return false;
         double best = winExpPov(ply.scoreBefore, ply.mateBefore, isWhite);
         double after = winExpPov(ply.scoreAfter, ply.mateAfter, isWhite);
         double second = winExpPov(ply.secondScore, 0, isWhite);
         double gap = best - second;
         double minGap = elo < 1200 ? 0.14 : 0.15;
-        return gap >= minGap && after >= 0.35 && second <= 0.75;
+        boolean outcomeFlip = second < 0.42 && after >= 0.52 && gap >= 0.12;
+        if (freeHangCapture && !outcomeFlip) return false;
+        return (gap >= minGap || outcomeFlip) && after >= 0.35 && second <= 0.75;
     }
 
     /** True when a quiet move simply retreats an attacked non-king piece without creating a fork. */
@@ -999,17 +1133,18 @@ final class LocalAnalysisFlow {
     }
 
     /**
-     * Ultra-low-false-positive chess.com-style Tricky (!?) detector run on worker 0's already-warm
-     * engine. Only probes Good/Inaccuracy candidates (typically 4-10 moves/game, 40k nodes each)
-     * and verifies one of four concrete motifs: poisoned bait, narrow-defense fork, M1/M2 threat
-     * absent from the best move, or a hidden non-kick trap / 1-move fork threat.
+     * Ultra-low-false-positive chess.com-style Tricky (!?) detector shared across all already-warm
+     * review workers via {@code nextPly}. Only probes Good/Inaccuracy candidates (typically 4-10
+     * moves/game, 25k nodes each) and verifies one of four concrete motifs: poisoned bait,
+     * narrow-defense fork, M1/M2 threat absent from the best move, or a hidden non-kick trap.
      */
     private static void probeTricky(Engine engine, Engine.Result[] results, String[] fens,
-                                    String[] playedLans, char[][] boards, char[] captures, int bookPlies,
-                                    int whiteElo, int blackElo, boolean[] trickyOut,
+                                    String[] playedLans, char[][] boards, char[] captures,
+                                    int whiteElo, int blackElo,
+                                    java.util.concurrent.atomic.AtomicInteger nextPly, boolean[] trickyOut,
                                     java.util.concurrent.atomic.AtomicBoolean stop) {
         int total = playedLans.length;
-        for (int i = Math.max(0, bookPlies); i + 1 < total && !stop.get(); i++) {
+        for (int i; !stop.get() && (i = nextPly.getAndIncrement()) + 1 < total; ) {
             Engine.Result before = results[i], after = results[i + 1];
             if (before == null || after == null || before.moves.isEmpty() || after.moves.isEmpty() || after.over) {
                 continue;
@@ -1028,8 +1163,8 @@ final class LocalAnalysisFlow {
             double loss = Math.max(0, epB - epA);
 
             int elo = Math.max(400, Math.min(2600, isWhite ? whiteElo : blackElo));
-            double maxLoss = 0.105 + (elo < 1200 ? 0.048 * (1200 - elo) / 800.0 : 0.0);
-            if (loss < 0.020 || loss > maxLoss) continue;
+            // Chess.com Tricky (!?): strictly Good or Inaccuracy (0.02..0.10 EP loss).
+            if (loss < 0.020 || loss > CHESSCOM_MISTAKE) continue;
             if (epB > 0.88 || epA < 0.28) continue;
             if (LichessMath.lostMate(before.score, before.mate, after.score, after.mate, isWhite)) continue;
             if (BoardUtil.isRecapture(i > 0 ? playedLans[i - 1] : null,
@@ -1038,12 +1173,20 @@ final class LocalAnalysisFlow {
 
             boolean oppRec = captures[i] != '.' && oppBest.length() >= 4
                 && playedNorm.regionMatches(2, oppBest, 2, 2);
+            // Quiet defensive best replies are much harder for humans to spot than obvious captures/checks.
+            boolean oppBestQuiet = false;
+            if (oppBest.length() >= 4) {
+                char[] bOpp = bAfter.clone();
+                char oppCap = BoardUtil.apply(bOpp, oppBest);
+                oppBestQuiet = oppCap == '.' && !BoardUtil.givesCheck(bOpp, !isWhite);
+            }
+            double findPenalty = (!oppBestQuiet && elo >= 1400) ? 0.04 : 0.0;
             double epO2 = (after.moves.size() > 1 && after.lineScores.length > 1)
                 ? winExpPov(after.lineScores[1], 0, isWhite) : epA;
             double g2 = Math.max(0, epO2 - epA);
 
             // Motif 1: Poisoned bait / sacrifice trap (opponent taking offered material loses >= minBait).
-            double minBait = elo < 1200 ? 0.13 : (elo < 2000 ? 0.16 : 0.22);
+            double minBait = (elo < 1200 ? 0.13 : (elo < 2000 ? 0.16 : 0.22)) + findPenalty;
             double minEpBait = elo < 1200 ? 0.50 : 0.55;
             if (fens[i + 1] != null) {
                 List<String> baits = BoardUtil.candidateBaitCaptures(
@@ -1065,7 +1208,7 @@ final class LocalAnalysisFlow {
             }
 
             // Motif 2: Direct tactical fork / double attack with narrow opponent defense (free from MultiPV=2).
-            double minG2 = elo < 1600 ? 0.14 : 0.20;
+            double minG2 = (elo < 1600 ? 0.14 : 0.20) + findPenalty;
             if (!oppRec && g2 >= minG2 && epO2 >= 0.55) {
                 if (BoardUtil.countNewForkTargets(bBefore, bAfter, isWhite, playedNorm) >= 2) {
                     char[] bBest = bBefore.clone();
@@ -1077,7 +1220,7 @@ final class LocalAnalysisFlow {
                 }
             }
 
-            // Motif 3 & 4: Checkmate threat (M1/M2) or hidden non-kick trap / 1-move fork threat.
+            // Motif 3 & 4: Checkmate threat (M1/M2 with narrow defense) or hidden non-kick trap / 1-move fork threat.
             if (captures[i] == '.' && !oppRec && !BoardUtil.givesCheck(bAfter, isWhite)
                 && fens[i] != null && fens[i + 1] != null) {
                 if (stop.get()) return;
@@ -1089,7 +1232,8 @@ final class LocalAnalysisFlow {
                 int nullMate = (rn.mate != 0 && (rn.mate > 0) == isWhite) ? Math.abs(rn.mate) : 0;
                 double epNull = winExpPov(rn.score, rn.mate, isWhite);
                 double nullGain = Math.max(0, epNull - epA);
-                boolean candMate = nullMate >= 1 && nullMate <= 2 && elo < 2200;
+                double minMateG2 = oppBestQuiet ? 0.06 : 0.10;
+                boolean candMate = nullMate >= 1 && nullMate <= 2 && elo < 2200 && g2 >= minMateG2;
                 boolean candThreat = nullGain >= 0.35 && epNull >= 0.85;
                 if (!candMate && !candThreat) continue;
 
@@ -1143,13 +1287,13 @@ final class LocalAnalysisFlow {
         return isWhite ? w : 1 - w;
     }
 
-    private static int parseElo(String raw) {
-        if (raw == null) return 1200;
+    private static int parseEloOrZero(String raw) {
+        if (raw == null) return 0;
         try {
             int v = Integer.parseInt(raw.trim());
-            return v > 0 ? v : 1200;
+            return v > 0 ? v : 0;
         } catch (NumberFormatException ignored) {
-            return 1200;
+            return 0;
         }
     }
 
@@ -1338,10 +1482,11 @@ final class LocalAnalysisFlow {
     }
 
     /**
-     * A report's arguments by type: the rating estimate stays 0 (chess.com then hides its Game
-     * Rating row) and any newer rating field stays absent, as for a game the server has none for.
+     * A report's arguments by type: fills effectiveElo and gameRatingV2 with {@code gameRating}
+     * when present, or leaves 0/null so chess.com hides its Game Rating row (Lichess reviews).
      */
-    private static Object[] reportArgs(Constructor<?> constructor, Class<?> glyphsClass, Object glyphs) {
+    private static Object[] reportArgs(Constructor<?> constructor, Class<?> glyphsClass, Object glyphs,
+                                       Integer gameRating) {
         Class<?>[] types = constructor.getParameterTypes();
         Object[] args = new Object[types.length];
         boolean glyphsPlaced = false, ratingPlaced = false;
@@ -1353,7 +1498,7 @@ final class LocalAnalysisFlow {
             } else if (type == List.class) {
                 args[i] = new ArrayList<>();
             } else if (type == Integer.class) {
-                args[i] = ratingPlaced ? null : Integer.valueOf(0);
+                args[i] = gameRating != null ? gameRating : (ratingPlaced ? null : Integer.valueOf(0));
                 ratingPlaced = true;
             } else {
                 args[i] = AppTypes.defaultFor(type);

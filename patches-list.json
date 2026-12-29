@@ -1,9 +1,9 @@
 {
   "NOTE": "Do NOT manually edit this file. It is generated with ./gradlew generatePatchesList for every release. Manually editing this file can break third party tools that use this file.",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "patches": [
     {
-      "name": "AMOLED black",
+      "name": "AMOLED Black",
       "description": "Pure black backgrounds instead of chess.com's dark gray, in the newer and the older screens. Switch it in Showshin's Patches → Board & Look (then restart the app).",
       "default": true,
       "category": null,

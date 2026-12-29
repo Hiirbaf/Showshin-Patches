@@ -412,7 +412,7 @@ public final class GameReview {
     /** The engines a review runs with now. */
     public static int reviewEngines(Context context) {
         int chosen = reviewEnginesSetting();
-        return chosen > 0 ? chosen : FishnetSearch.defaultEngines(context);
+        return chosen > 0 ? chosen : FishnetSearch.defaultEngines(context, liteEngine());
     }
 
     public static int savedReviews() {

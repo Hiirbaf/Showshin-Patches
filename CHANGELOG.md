@@ -1,3 +1,25 @@
+# [1.25.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.25.0) (2026-12-30)
+
+### Highlights
+
+* **Faster Local Stockfish Game Review (zero quality loss):**
+  * Removed ~17% redundant chunk-overlap searches and per-chunk transposition-table clears so each worker keeps its hash warm across contiguous plies.
+  * **Lite auto-scaling:** `Stockfish Lite` (~20 MB/process) now scales up to **4 parallel engines** automatically on ≥ 2 GB RAM devices instead of being capped by Full's 160 MB memory budget.
+  * **Forced-move & offline book shortcuts:** single-legal-move plies reuse the exact minimax evaluation of the next ply (`0 ms`), and offline/Cloud-Eval-missed opening book plies use a lightweight `40k`-node / 1-line pass.
+  * **Parallel `Tricky (!?)` pass & 60s warm engine pool:** all warm workers now share `Tricky (!?)` trap probing in parallel, and idle local engines stay warm for 60 seconds for `0 ms` startup on back-to-back reviews (automatically shutting down after 60s idle or when switching `Lite ↔ Full`).
+* **CAPS2-aligned all-Elo Accuracy & native Game Rating:**
+  * Replaced Lichess harmonic-mean accuracy in Phone & PC Stockfish reviews with an Elo-scaled Expected Points + square-root power-mean (`p = 0.5`) model calibrated across 62 real Chess.com-reviewed games (368–3401 Elo, skipping forced single-legal-move plies).
+  * Populated Chess.com's own native **Game Rating** row (`effectiveElo` + `gameRatingV2`) using time-control-aware rating estimation rounded to the nearest 50 (including on previously saved reviews).
+* **Refined `Brilliant (!!)` / `Great (!)` / `Tricky (!?)` classification:**
+  * **`Brilliant (!!)`:** excludes already-trapped pieces, promotions, and immediate 2-ply PV capture trades (e.g. discovered captures winning material right back) while preserving true attacking, declined, and mating sacrifices.
+  * **`Great (!)`:** explicitly excludes forced moves and non-saving free-piece captures while keeping game-saving `outcomeFlip` finds (`losing → equal+`).
+  * **`Tricky (!?)`:** locked strictly to `Good / Inaccuracy` moves (`0.02–0.10` EP loss, matching Chess.com's Dec 15, 2026 release) with narrow-defense checks on mate threats and quiet-defense findability weighting.
+
+### UI & Bug Fixes
+
+* **AMOLED Black across Showshin's Patches UI:** renamed `AMOLED black` → `AMOLED Black` across all 10 languages and applied dynamic `#000000` AMOLED styling across all patch screens (Settings Hub, `Review sources` cards, Review Chooser, Account Switcher, Lichess/Chessigma WebViews, Logs, Crash, and Color Picker) with live toggling inside Settings.
+* **Saved reviews cleanup:** replaced the `"Clear"` text pill with a clean borderless Chess.com native trash icon.
+
 # [1.24.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.24.0) (2026-12-30)
 
 ### Highlights

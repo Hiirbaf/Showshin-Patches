@@ -109,7 +109,7 @@ public final class Features {
         new Feature(ACCENT, "Look", "glyph_element_droplet", "Accent color",
             "In place of chess.com's green.",
             PAGE_ACCENT, Features::accentPatched),
-        new Feature(AMOLED, "Look", "glyph_circle_fill_contrast", "AMOLED black",
+        new Feature(AMOLED, "Look", "glyph_circle_fill_contrast", "AMOLED Black",
             "Pure black backgrounds instead of dark gray.",
             null, Features::amoledPatched),
         new Feature(THEME_UNLOCK, "Look", "glyph_board_simple_brush", "Unlock all themes",

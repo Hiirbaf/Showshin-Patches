@@ -256,8 +256,11 @@ public final class SettingsScreen extends ContextWrapper {
         boolean isMain = page == null;
         boolean isWelcome = Features.PAGE_WELCOME.equals(page);
 
-        root.setBackgroundColor(UiKit.BG);
-        bar.setBackgroundColor(UiKit.BG);
+        root.setBackgroundColor(UiKit.bg());
+        bar.setBackgroundColor(UiKit.bg());
+        if (bar.getChildCount() > 0) {
+            bar.getChildAt(0).setBackground(UiKit.ripple(this, UiKit.surface(), 10, UiKit.line()));
+        }
         bar.setVisibility(isWelcome ? View.GONE : View.VISIBLE);
         applyTopInset();
 
@@ -284,10 +287,10 @@ public final class SettingsScreen extends ContextWrapper {
         if (langPill != null) {
             langPill.setVisibility(isMain ? View.VISIBLE : View.GONE);
             langPill.setText(Strings.resolved().toUpperCase(Locale.ROOT));
-            langPill.setBackground(UiKit.ripple(this, UiKit.SURFACE, 10, UiKit.LINE));
+            langPill.setBackground(UiKit.ripple(this, UiKit.surface(), 10, UiKit.line()));
         }
 
-        restartBar.setBackgroundColor(UiKit.SURFACE);
+        restartBar.setBackgroundColor(UiKit.surface());
         restartBar.setVisibility(restartPending && !isWelcome ? View.VISIBLE : View.GONE);
         if (restartMessage != null) restartMessage.setText(Strings.t("Restart the app to apply your changes"));
         if (restartButton != null) {
@@ -301,7 +304,7 @@ public final class SettingsScreen extends ContextWrapper {
             parent.addView(restartButton, idx);
         }
 
-        welcomeBar.setBackgroundColor(UiKit.BG);
+        welcomeBar.setBackgroundColor(UiKit.bg());
         welcomeBar.setVisibility(isWelcome ? View.VISIBLE : View.GONE);
         if (isWelcome) {
             welcomeBar.removeAllViews();
@@ -310,8 +313,8 @@ public final class SettingsScreen extends ContextWrapper {
         }
 
         if (window != null) {
-            window.setStatusBarColor(UiKit.BG);
-            window.setNavigationBarColor(restartPending && !isWelcome ? UiKit.SURFACE : UiKit.BG);
+            window.setStatusBarColor(UiKit.bg());
+            window.setNavigationBarColor(restartPending && !isWelcome ? UiKit.surface() : UiKit.bg());
         }
 
         list.removeAllViews();
@@ -670,7 +673,7 @@ public final class SettingsScreen extends ContextWrapper {
             TextView count = text(enabledCount + "/" + items.size(), 11, UiKit.MUTED);
             count.setTypeface(Typeface.MONOSPACE);
             count.setPadding(dp(7), dp(2), dp(7), dp(2));
-            count.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 6, 0));
+            count.setBackground(UiKit.rounded(this, UiKit.elevated(), 6, 0));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             cp.setMarginEnd(dp(8));
@@ -798,8 +801,8 @@ public final class SettingsScreen extends ContextWrapper {
             chip.setEllipsize(TextUtils.TruncateAt.END);
             chip.setPadding(dp(12), dp(10), dp(12), dp(10));
             chip.setBackground(UiKit.ripple(owner,
-                selected ? UiKit.alpha(accent, 0x26) : UiKit.ELEVATED, 10,
-                selected ? (accent | 0xFF000000) : UiKit.LINE));
+                selected ? UiKit.alpha(accent, 0x26) : UiKit.elevated(), 10,
+                selected ? (accent | 0xFF000000) : UiKit.line()));
             chip.setOnClickListener(v -> {
                 Strings.setLanguage(Strings.CODES[idx]);
                 if (holder[0] != null) holder[0].dismiss();
@@ -855,7 +858,7 @@ public final class SettingsScreen extends ContextWrapper {
 
             LinearLayout emblem = new LinearLayout(this);
             emblem.setGravity(Gravity.CENTER);
-            emblem.setBackground(UiKit.rounded(this, UiKit.SURFACE, 14, UiKit.LINE));
+            emblem.setBackground(UiKit.rounded(this, UiKit.surface(), 14, UiKit.line()));
             emblem.addView(UiKit.sparkleIcon(this, 24, accent));
             hero.addView(emblem, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
@@ -997,7 +1000,7 @@ public final class SettingsScreen extends ContextWrapper {
 
         LinearLayout badge = new LinearLayout(this);
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(UiKit.rounded(this, UiKit.SURFACE, 11, 0));
+        badge.setBackground(UiKit.rounded(this, UiKit.surface(), 11, 0));
         badge.addView(UiKit.starIcon(this, 20, accent));
         box.addView(badge, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
@@ -1033,7 +1036,7 @@ public final class SettingsScreen extends ContextWrapper {
         for (int i = 0; i < count; i++) {
             View pill = new View(this);
             boolean active = i == current;
-            pill.setBackground(UiKit.rounded(this, active ? (accent | 0xFF000000) : UiKit.LINE, 99, 0));
+            pill.setBackground(UiKit.rounded(this, active ? (accent | 0xFF000000) : UiKit.line(), 99, 0));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(active ? 28 : 8), dp(6));
             if (i > 0) p.setMarginStart(dp(5));
             row.addView(pill, p);
@@ -1550,7 +1553,7 @@ public final class SettingsScreen extends ContextWrapper {
             input.setGravity(Gravity.TOP | Gravity.START);
         }
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
-        input.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 10, UiKit.LINE));
+        input.setBackground(UiKit.rounded(this, UiKit.elevated(), 10, UiKit.line()));
         return input;
     }
 
@@ -1691,8 +1694,8 @@ public final class SettingsScreen extends ContextWrapper {
             boolean on = GameReview.sourceEnabled(mode);
             FrameLayout card = new FrameLayout(this);
             card.setBackground(on
-                ? UiKit.ripple(this, 0xFF2D2B27, 12, accent | 0xFF000000)
-                : UiKit.ripple(this, 0xFF24221F, 12, 0xFF33302C));
+                ? UiKit.ripple(this, UiKit.elevated(), 12, accent | 0xFF000000)
+                : UiKit.ripple(this, UiKit.surface(), 12, UiKit.line()));
 
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
@@ -1786,7 +1789,7 @@ public final class SettingsScreen extends ContextWrapper {
     private View miniSegments(String[] names, int selected, OnIndex onIndex) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setBackground(UiKit.rounded(this, 0xFF181714, 9, 0xFF32302B));
+        row.setBackground(UiKit.rounded(this, UiKit.well(), 9, UiKit.line()));
         row.setPadding(dp(3), dp(3), dp(3), dp(3));
         for (int i = 0; i < names.length; i++) {
             int index = i;
@@ -1812,7 +1815,7 @@ public final class SettingsScreen extends ContextWrapper {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setBackground(UiKit.rounded(this, 0xFF181714, 11, 0xFF2F2D29));
+        box.setBackground(UiKit.rounded(this, UiKit.well(), 11, UiKit.line()));
         box.setPadding(dp(3), dp(3), dp(3), dp(3));
 
         box.addView(stepBtn(false, canMinus, onMinus), new LinearLayout.LayoutParams(dp(30), dp(30)));
@@ -1844,8 +1847,8 @@ public final class SettingsScreen extends ContextWrapper {
             }
         };
         btn.setBackground(enabled
-            ? UiKit.ripple(this, 0xFF34322E, 8, 0xFF44413C)
-            : UiKit.rounded(this, 0xFF22201D, 8, 0xFF2E2C28));
+            ? UiKit.ripple(this, UiKit.elevated(), 8, UiKit.line())
+            : UiKit.rounded(this, UiKit.surface(), 8, UiKit.line()));
         if (enabled) btn.setOnClickListener(v -> action.run());
         return btn;
     }
@@ -1876,7 +1879,7 @@ public final class SettingsScreen extends ContextWrapper {
                 float barH = dp(8);
 
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xFF181714);
+                paint.setColor(UiKit.well());
                 bar.set(startX, cy - barH / 2f, endX, cy + barH / 2f);
                 canvas.drawRoundRect(bar, barH / 2f, barH / 2f, paint);
 
@@ -1889,14 +1892,14 @@ public final class SettingsScreen extends ContextWrapper {
                 for (int i = 0; i < count; i++) {
                     float x = startX + (endX - startX) * i / (float) (count - 1);
                     if (i == current[0]) {
-                        paint.setColor(UiKit.SURFACE);
+                        paint.setColor(UiKit.surface());
                         canvas.drawCircle(x, cy, dp(12.5f), paint);
                         paint.setColor(accent | 0xFF000000);
                         canvas.drawCircle(x, cy, dp(10f), paint);
                         paint.setColor(UiKit.contrast(accent));
                         canvas.drawCircle(x, cy, dp(3.5f), paint);
                     } else {
-                        paint.setColor(UiKit.SURFACE);
+                        paint.setColor(UiKit.surface());
                         canvas.drawCircle(x, cy, dotR + dp(2), paint);
                         paint.setColor(i < current[0] ? (accent | 0xFF000000) : 0xFF4A4741);
                         canvas.drawCircle(x, cy, dotR, paint);
@@ -1994,13 +1997,19 @@ public final class SettingsScreen extends ContextWrapper {
         row.setMinimumHeight(dp(58));
         row.addView(texts(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (canClear) {
-            TextView btn = text(Strings.t("Clear"), 12.5f, 0xFFE87C75);
-            btn.setTypeface(Typeface.DEFAULT_BOLD);
-            btn.setPadding(dp(13), dp(7), dp(13), dp(7));
-            btn.setBackground(UiKit.ripple(this, 0x24E06C65, 9, 0x48E06C65));
+            View btn = UiKit.glyph(this, "glyph_utility_trashbin", UiKit.DANGER);
+            if (btn instanceof ImageView) {
+                ((ImageView) btn).setScaleType(ImageView.ScaleType.FIT_CENTER);
+                btn.setPadding(dp(8), dp(8), dp(8), dp(8));
+            } else {
+                TextView fallback = text("×", 18, UiKit.DANGER);
+                fallback.setGravity(Gravity.CENTER);
+                btn = fallback;
+            }
+            btn.setContentDescription(Strings.t("Clear"));
+            btn.setBackground(UiKit.ripple(this, Color.TRANSPARENT, 10, 0));
             btn.setOnClickListener(v -> onClear.run());
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(36), dp(36));
             bp.setMarginStart(dp(10));
             row.addView(btn, bp);
         }
@@ -2040,7 +2049,7 @@ public final class SettingsScreen extends ContextWrapper {
         // Address + Token elevated box
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
-        fields.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 12, UiKit.LINE));
+        fields.setBackground(UiKit.rounded(this, UiKit.elevated(), 12, UiKit.line()));
         fields.setClipToOutline(true);
         fields.addView(kvRow("Computer address", host.isEmpty() ? Strings.t("Not set") : BridgeSettings.address(),
             busy ? null : this::askComputerAddress));
@@ -2140,7 +2149,7 @@ public final class SettingsScreen extends ContextWrapper {
             float frac = Math.max(0.06f, (float) report.millis[i] / (float) maxMs);
             LinearLayout track = new LinearLayout(this);
             track.setOrientation(LinearLayout.HORIZONTAL);
-            track.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 99, 0));
+            track.setBackground(UiKit.rounded(this, UiKit.elevated(), 99, 0));
             track.setClipToOutline(true);
             View fill = new View(this);
             fill.setBackground(UiKit.rounded(this, accent | 0xFF000000, 99, 0));
@@ -2732,7 +2741,7 @@ public final class SettingsScreen extends ContextWrapper {
     private View segments(String[] names, String[] subs, int selected, OnIndex onIndex) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setBackground(UiKit.rounded(this, 0xFF181714, 12, 0xFF2F2D29));
+        row.setBackground(UiKit.rounded(this, UiKit.well(), 12, UiKit.line()));
         row.setPadding(dp(4), dp(4), dp(4), dp(4));
         int ink = UiKit.contrast(accent);
         int subInk = (ink & 0x00FFFFFF) | 0xCC000000;
@@ -3034,7 +3043,7 @@ public final class SettingsScreen extends ContextWrapper {
             ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
         params.setMarginStart(dp(startDp));
         divider.setLayoutParams(params);
-        divider.setBackgroundColor(UiKit.LINE);
+        divider.setBackgroundColor(UiKit.line());
         return divider;
     }
 
