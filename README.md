@@ -2,18 +2,18 @@
 
 <p align="center">
   <strong>Best Chess Patch right now</strong> — Morphe patches for Chess.com Android (<strong>4.10.40+</strong>)<br>
-  with Local &amp; PC Stockfish 19 + Cloud Eval, Tactical &amp; Evil Levy Coach commentary, Chessigma in-app review, Great/Brilliant/Tricky marks, Prefer IPv4, Discord Rich Presence, and 10-language UI.
+  with Local &amp; PC Stockfish 19 (Full &amp; Lite) + Cloud Eval, CAPS2 Accuracy &amp; Game Rating, Offline Tactical Coach, AMOLED Black, Account Switcher, Great/Brilliant/Tricky marks, Chessigma, Discord Rich Presence, and 10-language UI.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Latest release" src="https://badgen.net/github/tag/Showshin/Showshin-Patches?label=release"></a>
-  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://badgen.net/github/assets-dl/Showshin/Showshin-Patches/total?label=downloads"></a>
-  <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Last commit" src="https://badgen.net/github/last-commit/Showshin/Showshin-Patches"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Showshin/Showshin-Patches?style=flat&amp;label=release"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Showshin/Showshin-Patches/total?style=flat&amp;label=downloads"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Showshin/Showshin-Patches?style=flat"></a>
 </p>
 
 <p align="center">
-  <img alt="Morphe patches" src="https://badgen.net/badge/Morphe/patches/3DDC84">
-  <a href="LICENSE"><img alt="GPL-3.0" src="https://badgen.net/github/license/Showshin/Showshin-Patches"></a>
+  <img alt="Morphe patches" src="https://img.shields.io/badge/Morphe-patches-3DDC84?style=flat">
+  <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/github/license/Showshin/Showshin-Patches?style=flat"></a>
 </p>
 
 ## Install
