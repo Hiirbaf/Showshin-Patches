@@ -63,6 +63,7 @@ import app.showshin.extension.chesscom.arcade.ArcadePreview;
 import app.showshin.extension.chesscom.arrows.Arrows;
 import app.showshin.extension.chesscom.board.BoardColors;
 import app.showshin.extension.chesscom.board.MoveDots;
+import app.showshin.extension.chesscom.board.MoveHighlights;
 import app.showshin.extension.chesscom.discord.DiscordAuth;
 import app.showshin.extension.chesscom.discord.DiscordPresence;
 import app.showshin.extension.chesscom.discord.DiscordSettings;
@@ -505,6 +506,7 @@ public final class SettingsScreen extends ContextWrapper {
         addMiniLogo(logos, "morphe_logo_chesscom", 0);
         addMiniLogo(logos, "morphe_logo_lichess", -4);
         addMiniLogo(logos, "morphe_logo_chessigma", -4);
+        addMiniLogo(logos, "morphe_logo_chessbird", -4);
         if (logos.getChildCount() == 0) {
             View fallback = UiKit.glyph(this, feature.icon, accent);
             if (fallback != null) logos.addView(fallback, new LinearLayout.LayoutParams(dp(22), dp(22)));
@@ -937,6 +939,7 @@ public final class SettingsScreen extends ContextWrapper {
         addMiniLogo(row, "morphe_logo_chesscom", 0);
         addMiniLogo(row, "morphe_logo_lichess", -4);
         addMiniLogo(row, "morphe_logo_chessigma", -4);
+        addMiniLogo(row, "morphe_logo_chessbird", -4);
         if (row.getChildCount() == 0) row.addView(welcomeGlyph("glyph_board_analysis"));
         return row;
     }
@@ -1175,6 +1178,7 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(caption("Every board uses these colours while Board colors is on."));
 
         renderMoveDots(dark, light);
+        renderMoveHighlights(dark, light);
     }
 
     private void renderMoveDots(int dark, int light) {
@@ -1222,6 +1226,127 @@ public final class SettingsScreen extends ContextWrapper {
             ? "Turn off Arcade animations to see custom move dots on the board."
             : "Works on every board even when Board colors is switched off.";
         list.addView(caption(note));
+    }
+
+    private void renderMoveHighlights(int dark, int light) {
+        boolean on = MoveHighlights.enabled();
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(20), dp(20), dp(20), dp(8));
+        TextView hdrTitle = text(Strings.t("Move highlights").toUpperCase(Locale.ROOT), 11f, 0xFF8A8680);
+        hdrTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        hdrTitle.setLetterSpacing(0.08f);
+        hdr.addView(hdrTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView resetBtn = text(Strings.t("Reset"), 12.5f, accent);
+        resetBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        resetBtn.setPadding(dp(8), dp(2), dp(2), dp(2));
+        Runnable syncReset = () -> {
+            boolean def = MoveHighlights.isDefault();
+            resetBtn.setVisibility(on ? View.VISIBLE : View.GONE);
+            resetBtn.setTextColor(def ? UiKit.MUTED : accent);
+            resetBtn.setAlpha(def ? 0.45f : 1f);
+            resetBtn.setBackground(def ? null : UiKit.ripple(this, 0, 6, 0));
+            resetBtn.setOnClickListener(def ? null : v -> {
+                MoveHighlights.reset();
+                render();
+            });
+            resetBtn.setClickable(!def);
+        };
+        syncReset.run();
+        hdr.addView(resetBtn);
+        list.addView(hdr, matchWrap());
+
+        LinearLayout toggleCard = card();
+        toggleCard.addView(switchRow("Custom highlights", "Custom colors for last move, selected square, and check.",
+            on, checked -> { MoveHighlights.setEnabled(checked); render(); }));
+        list.addView(toggleCard, cardParams());
+        if (!on) return;
+
+        int[] state = {
+            MoveHighlights.lastMoveColor(),
+            MoveHighlights.selectedColor(),
+            MoveHighlights.checkColor(),
+            MoveHighlights.opacity(),
+            MoveHighlights.selectedStyle(),
+        };
+        View previewView = moveHighlightsPreview(dark, light, state);
+        LinearLayout previewCard = card();
+        previewCard.setPadding(dp(12), dp(12), dp(12), dp(12));
+        previewCard.addView(previewView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(80)));
+        list.addView(previewCard, cardParams(8));
+
+        LinearLayout controls = card();
+        list.addView(controls, cardParams());
+        controls.addView(colorRow("Last move", state[0], color -> {
+            MoveHighlights.setLastMoveColor(color);
+            render();
+        }));
+        controls.addView(divider(16));
+        controls.addView(colorRow("Selected square", state[1], color -> {
+            MoveHighlights.setSelectedColor(color);
+            render();
+        }));
+        controls.addView(divider(16));
+        controls.addView(colorRow("King in check", state[2], color -> {
+            MoveHighlights.setCheckColor(color);
+            render();
+        }));
+        controls.addView(divider(16));
+        controls.addView(dotSliderRow("Opacity", MoveHighlights.MIN_OPACITY, MoveHighlights.MAX_OPACITY,
+            state[3], false,
+            v -> { state[3] = v; previewView.invalidate(); },
+            v -> { MoveHighlights.setOpacity(v); syncReset.run(); }));
+        controls.addView(divider(16));
+        String[] styleNames = {Strings.t("Fill"), Strings.t("Border"), Strings.t("Glow")};
+        controls.addView(inlineRow("Selected style", null, miniSegments(styleNames, state[4], idx -> {
+            MoveHighlights.setSelectedStyle(idx);
+            render();
+        })));
+
+        String note = Arcade.enabled()
+            ? "Turn off Arcade animations to see custom highlights on the board."
+            : "Works on every board even when Board colors is switched off.";
+        list.addView(caption(note));
+    }
+
+    private View moveHighlightsPreview(int dark, int light, int[] state) {
+        return new View(this) {
+            private final Paint sq = new Paint();
+            private final Path clip = new Path();
+            private final RectF rect = new RectF();
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float cell = Math.min(h, w / 4f);
+                float totalW = cell * 4f;
+                float startX = (w - totalW) / 2f;
+                float startY = (h - cell) / 2f;
+                clip.reset();
+                rect.set(startX, startY, startX + totalW, startY + cell);
+                clip.addRoundRect(rect, dp(10), dp(10), Path.Direction.CW);
+                canvas.save();
+                canvas.clipPath(clip);
+                for (int i = 0; i < 4; i++) {
+                    sq.setColor((i & 1) == 0 ? light : dark);
+                    float left = startX + i * cell;
+                    canvas.drawRect(left, startY, left + cell, startY + cell, sq);
+                    if (i < 2) {
+                        MoveHighlights.drawFillSquare(canvas, left, startY, cell, state[0], state[3]);
+                    } else if (i == 2) {
+                        MoveHighlights.drawSelectedSquare(canvas, left, startY, cell, state[1], state[3], state[4]);
+                    } else {
+                        MoveHighlights.drawCheckSquare(canvas, left, startY, cell, state[2], state[3]);
+                    }
+                }
+                canvas.restore();
+            }
+        };
     }
 
     private View moveDotsPreview(int dark, int light, int[] state) {
@@ -1620,9 +1745,10 @@ public final class SettingsScreen extends ContextWrapper {
             }));
             sf.addView(divider(16));
 
-            int workers = GameReview.reviewEnginesSetting();
+            int maxWorkers = lite ? 6 : 4;
+            int workers = Math.min(GameReview.reviewEnginesSetting(), maxWorkers);
             String workerText = workers == 0 ? Strings.t("Auto") : String.valueOf(workers);
-            sf.addView(inlineRow("Local Stockfish engines", null, stepper(workerText, workers > 0, workers < 4,
+            sf.addView(inlineRow("Local Stockfish engines", null, stepper(workerText, workers > 0, workers < maxWorkers,
                 () -> { GameReview.setReviewEngines(workers - 1); render(); },
                 () -> { GameReview.setReviewEngines(workers + 1); render(); })));
         }

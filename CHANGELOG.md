@@ -1,3 +1,25 @@
+# [1.26.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.26.1) (2026-12-30)
+
+### Highlights
+
+* **Customizable Move Highlights (#12):** added **Move highlights** inside **Board colors** (works independently on both v1 and v2 boards, yields to Arcade animations when enabled) with a live 4-square board preview:
+  * **Last move:** custom color (`8` presets + custom picker) and **Opacity** (`10%–100%`).
+  * **Selected square:** switch between **Fill**, **Border**, and **Glow** styles with custom color and **Opacity** (`10%–100%`), plus **Border width** (`1–6 dp`) or **Glow radius** (`25%–150%`).
+  * **King in check:** optional custom check-square color and **Opacity** (`10%–100%`).
+* **ChessBird Game Review source & full-screen Web Reviews:**
+  * Added **ChessBird** (`chessbird.online`, local Stockfish 18 WASM, no login required) as the 6th Game Review source with a symmetrical 3×2 chooser grid, transparent logo, automatic PGN import & review start, ad/popup blocking, and native back-arrow integration.
+  * Removed the redundant top bar from both **ChessBird** and **Chessigma** for a clean full-screen review experience, and upgraded Chessigma's integration to hide promo/navbar clutter, auto-dismiss post-review sign-in nags and promo popups, click `Use normal analysis` cleanly without stalling Stockfish, and always format PGN headers with the required blank-line separator.
+* **Sharper `Brilliant (!!)` / `Great (!)` / `Miss (✖)` classification:**
+  * **`Brilliant (!!)`:** extended PV trade filtering to 4 plies (`downThroughout`, permitting mid-exchange recaptures when still down ≥ 2 pawns) and added a `600k`-node Pass 2 confirmation on warm workers exclusively for sacrifice candidates (0 ms overhead on normal games, reducing horizon-noise false positives on Lite 300k).
+  * **`Great (!)`:** excludes obvious Mate-in-1 deliveries, recognizes unique blunder refutations, and catches narrow non-capture check escapes (2–4 legal moves).
+  * **`Miss (✖)`:** detects missed opponent-blunder punishments and missed unique winning tactics (excluding routine equal trades).
+* **Local Stockfish Round 2 efficiency:**
+  * Switched parallel review scheduling to guided backward chunking (`5 → 1` plies per batch, preserving transposition-table continuity and forced-move reuse), scaled `Stockfish Lite` up to **6 workers** on 8-core ≥ 4 GB devices, added an in-memory `CloudEval` LRU cache with 2-way HTTP pipelining, and removed redundant UCI setup on fresh local workers.
+
+### UI & Translations
+
+* Full 10-language parity across all 9 translation tables (`459/459` keys, 0 missing).
+
 # [1.26.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.26.0) (2026-12-30)
 
 ### Highlights

@@ -61,12 +61,13 @@ private fun MutableMethod.filterReturn(hook: String, objectType: String? = null)
 @Suppress("unused")
 val boardColorsPatch = bytecodePatch(
     name = "Board colors",
-    description = "Choose the board's square colours and customize legal move dots (color, opacity, " +
-        "size, glow) on every board of the app. In Showshin's Patches → Board colors.",
+    description = "Choose the board's square colours and customize legal move dots and move " +
+        "highlights (last move, selected square, check) on every board of the app. In Showshin's " +
+        "Patches → Board colors.",
 ) {
     compatibleWith(Constants.COMPATIBILITY)
 
-    dependsOn(settingsPatch, legalMovesCorePatch)
+    dependsOn(settingsPatch, legalMovesCorePatch, highlightsCorePatch)
 
     execute {
         markFeaturePatched("boardColorsPatched")

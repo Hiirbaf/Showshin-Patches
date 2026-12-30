@@ -10,6 +10,7 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
+import app.showshin.patches.chesscom.board.highlightsCorePatch
 import app.showshin.patches.chesscom.board.legalMovesCorePatch
 import app.showshin.patches.chesscom.misc.settings.settingsPatch
 import app.showshin.patches.chesscom.shared.Constants
@@ -102,7 +103,7 @@ val arcadePatch = bytecodePatch(
 ) {
     compatibleWith(Constants.COMPATIBILITY)
 
-    dependsOn(settingsPatch, legalMovesCorePatch)
+    dependsOn(settingsPatch, legalMovesCorePatch, highlightsCorePatch)
 
     execute {
         markFeaturePatched("arcadePatched")
@@ -298,42 +299,6 @@ val arcadePatch = bytecodePatch(
                 }
             }
         }
-        // Board painters: last move outlined in the mover's colour (move hints are hooked by legalMovesCorePatch).
-        mutableClassDefBy(LastMovePainterFingerprint.originalClassDef).methods.single { method ->
-            method.returnType == "V" && method.parameterTypes.size == 6 &&
-                method.parameterTypes[0].toString() == "Landroid/graphics/Canvas;" &&
-                method.parameterTypes[1].toString() == "Z" &&
-                method.parameterTypes[2].toString() == "F" &&
-                method.parameterTypes[3].toString() == "F" &&
-                method.parameterTypes[4].toString() == "Lcom/chess/chessboard/a;"
-        }.apply {
-            val shown = firstFieldRead(FUNCTION0)
-            val squares = firstFieldRead(PROVIDER)
-            // 4.10.23 keeps the parameters above v15, so copy them into low locals first.
-            addInstructionsWithLabels(
-                0,
-                """
-                    invoke-static { }, $ARCADE->enabled()Z
-                    move-result v0
-                    if-eqz v0, :morphe_highlights
-                    move-object/from16 v0, p0
-                    iget-object v0, v0, $shown
-                    invoke-interface { v0 }, $FUNCTION0->invoke()Ljava/lang/Object;
-                    move-result-object v0
-                    move-object/from16 v1, p0
-                    iget-object v1, v1, $squares
-                    invoke-interface { v1 }, $PROVIDER->get()Ljava/lang/Object;
-                    move-result-object v1
-                    move-object/from16 v2, p1
-                    move/from16 v3, p2
-                    move/from16 v4, p4
-                    move-object/from16 v5, p5
-                    move-object/from16 v6, p6
-                    invoke-static/range { v0 .. v6 }, $ARCADE->drawLastMove(Ljava/lang/Object;Ljava/lang/Object;Landroid/graphics/Canvas;ZFLjava/lang/Object;Ljava/lang/Object;)V
-                    return-void
-                """,
-                ExternalLabel("morphe_highlights", getInstruction(0)),
-            )
-        }
+        // Board painters: last move & move hints are hooked by highlightsCorePatch and legalMovesCorePatch.
     }
 }
