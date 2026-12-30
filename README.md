@@ -8,11 +8,10 @@
 </p>
 
 <p>
-  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Showshin/Showshin-Patches?style=flat&amp;label=release&amp;labelColor=2A2825&amp;color=81B64C&amp;logo=chessdotcom&amp;logoColor=81B64C"></a>
-  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Showshin/Showshin-Patches/total?style=flat&amp;label=downloads&amp;labelColor=2A2825&amp;color=3A3733&amp;logo=github&amp;logoColor=A5A29C"></a>
-  <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Updated" src="https://img.shields.io/github/last-commit/Showshin/Showshin-Patches?style=flat&amp;label=updated&amp;labelColor=2A2825&amp;color=3A3733&amp;logo=git&amp;logoColor=A5A29C"></a>
-  <img alt="Patches" src="https://img.shields.io/badge/patches-34-3A3733?style=flat&amp;labelColor=2A2825&amp;logo=android&amp;logoColor=81B64C">
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Showshin/Showshin-Patches?style=flat&amp;label=license&amp;labelColor=2A2825&amp;color=3A3733&amp;logo=gnu&amp;logoColor=A5A29C"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Showshin/Showshin-Patches?style=flat&amp;label=Release&amp;labelColor=2A2825&amp;color=81B64C&amp;logo=chessdotcom&amp;logoColor=81B64C"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Showshin/Showshin-Patches/total?style=flat&amp;label=Downloads&amp;labelColor=2A2825&amp;color=3A3733&amp;logo=github&amp;logoColor=A5A29C"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Updated" src="https://img.shields.io/github/last-commit/Showshin/Showshin-Patches?style=flat&amp;label=Updated&amp;labelColor=2A2825&amp;color=3A3733"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Showshin/Showshin-Patches?style=flat&amp;label=License&amp;labelColor=2A2825&amp;color=3A3733"></a>
 </p>
 
 <p>
