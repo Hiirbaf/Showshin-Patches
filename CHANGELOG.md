@@ -1,3 +1,21 @@
+# [1.26.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.26.0) (2026-12-30)
+
+### Highlights
+
+* **Native Arrows in Puzzles (#10):** merged puzzle arrow support into **Arrows in games**, adding native `Arrows` and `Clear` buttons directly to **Rated Puzzles**, **Lichess Puzzles**, **Daily Puzzle**, **Learning / Custom / Review Puzzles**, and **Puzzle Battle** (Puzzle Rush stays untouched).
+* **Customizable Stockfish arrow colors & bot turn filter (#11):**
+  * Arrows against bots (**Show against bots**) now only show on your turn and clear immediately while the bot is moving.
+  * Added per-line Stockfish arrow **color** (`ColorPicker`) and **opacity** (`10%–100%` SeekBars) with a live 3-arrow preview and one-tap **Reset** in **Stockfish analysis** — defaults to Chess.com green (`#9FCF3F`) at `80% / 50% / 30%`.
+* **Customizable Legal move dots (#11):** added **Legal move dots** inside **Board colors** (off by default; works on both v1 and v2 boards even when Board colors is off, yielding to Arcade animations when enabled) with a live 4-square preview, 8 color presets + custom picker, and **Opacity** (`10%–100%`), **Size** (`50%–150%`), and **Glow** (`0%–100%`) SeekBars.
+* **HD Levy Blunder Stare & flush Coach framing:**
+  * Coach Levy smoothly crossfades (`280ms` ease-in-out) to the HD staring blunder reaction on blunders in Game Review and Play Coach, and smoothly fades back to live animation on any other expression without reloading Rive.
+  * Seated the Coach avatar flush against the top edge of the chessboard on board screens (Game Review, Puzzles, Play Coach, and Play Bots).
+
+### UI & Translations
+
+* Renamed the first Accent preset from `"Chess.com green"` to **`"Default"`**.
+* Aligned SeekBars, hex codes, and percentage columns across **Stockfish analysis** and **Board colors**, with full 10-language parity (`449/449` keys).
+
 # [1.25.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.25.0) (2026-12-30)
 
 ### Highlights

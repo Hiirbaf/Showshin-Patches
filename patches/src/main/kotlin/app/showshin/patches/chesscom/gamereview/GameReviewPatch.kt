@@ -16,6 +16,7 @@ import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.util.smali.ExternalLabel
+import app.showshin.patches.chesscom.coach.levyBlunderCorePatch
 import app.showshin.patches.chesscom.misc.settings.settingsPatch
 import app.showshin.patches.chesscom.shared.Constants
 import app.showshin.patches.chesscom.shared.getterForLabel
@@ -159,7 +160,7 @@ val gameReviewPatch = bytecodePatch(
 ) {
     compatibleWith(Constants.COMPATIBILITY)
 
-    dependsOn(settingsPatch, lichessMarksResourcePatch)
+    dependsOn(settingsPatch, lichessMarksResourcePatch, levyBlunderCorePatch)
 
     execute {
         markFeaturePatched("gameReviewPatched")

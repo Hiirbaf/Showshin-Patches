@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-30T02:40:00",
-  "description": "Showshin's Patches 1.25.0 — Major Local Stockfish speed boost (4-worker Lite, warm TT, 60s warm pool, 0-node forced moves, parallel Tricky pass), all-Elo CAPS2-aligned accuracy & native Game Rating row, upgraded Brilliant/Great/Tricky classifiers, and full AMOLED Black patch UI (34 patches).",
-  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.25.0/patches-1.25.0.mpp",
+  "created_at": "2026-12-30T17:55:00",
+  "description": "Showshin's Patches 1.26.0 — Native Arrows in Puzzles (Rated, Lichess, Daily, Learning/Custom/Review & Battle), customizable per-line Stockfish arrow colors & opacity (Chess.com green default 80%/50%/30% with one-tap Reset, player's turn only vs bots), customizable Legal move dots (color, opacity, size, glow SeekBars in Board colors), HD Levy blunder stare with smooth 2-way crossfade & flush-to-board Coach framing, and Default accent label (34 patches).",
+  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.26.0/patches-1.26.0.mpp",
   "signature_download_url": "",
-  "version": "1.25.0"
+  "version": "1.26.0"
 }

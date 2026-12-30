@@ -58,9 +58,11 @@ import app.showshin.extension.chesscom.UiKit;
 import app.showshin.extension.chesscom.Utils;
 import app.showshin.extension.chesscom.account.AccountSwitcher;
 import app.showshin.extension.chesscom.account.AccountVault;
+import app.showshin.extension.chesscom.arcade.Arcade;
 import app.showshin.extension.chesscom.arcade.ArcadePreview;
 import app.showshin.extension.chesscom.arrows.Arrows;
 import app.showshin.extension.chesscom.board.BoardColors;
+import app.showshin.extension.chesscom.board.MoveDots;
 import app.showshin.extension.chesscom.discord.DiscordAuth;
 import app.showshin.extension.chesscom.discord.DiscordPresence;
 import app.showshin.extension.chesscom.discord.DiscordSettings;
@@ -1171,6 +1173,141 @@ public final class SettingsScreen extends ContextWrapper {
         custom.addView(divider(52));
         custom.addView(colorRow("Dark squares", dark, color -> BoardColors.set(color, BoardColors.light())));
         list.addView(caption("Every board uses these colours while Board colors is on."));
+
+        renderMoveDots(dark, light);
+    }
+
+    private void renderMoveDots(int dark, int light) {
+        boolean on = MoveDots.enabled();
+        list.addView(header("Legal move dots"));
+        LinearLayout toggleCard = card();
+        toggleCard.addView(switchRow("Custom move dots", "Customize legal move dots and capture rings.", on,
+            checked -> { MoveDots.setEnabled(checked); render(); }));
+        list.addView(toggleCard, cardParams());
+        if (!on) return;
+
+        int[] state = {MoveDots.color(), MoveDots.opacity(), MoveDots.size(), MoveDots.glow()};
+        View previewView = moveDotsPreview(dark, light, state);
+        LinearLayout previewCard = card();
+        previewCard.setPadding(dp(12), dp(12), dp(12), dp(12));
+        previewCard.addView(previewView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(80)));
+        list.addView(previewCard, cardParams(8));
+
+        List<View> presets = new ArrayList<>();
+        for (String[] preset : MoveDots.PRESETS) {
+            int c = MoveDots.parseColor(preset[1]);
+            boolean selected = (c | 0xFF000000) == (state[0] | 0xFF000000);
+            presets.add(choice(dot(c, selected), 38, preset[0], selected, () -> {
+                MoveDots.setColor(c);
+                render();
+            }));
+        }
+        list.addView(grid(4, presets), cardParams());
+
+        LinearLayout controls = card();
+        list.addView(controls, cardParams());
+        controls.addView(colorRow("Dot color", state[0], MoveDots::setColor));
+        controls.addView(divider(16));
+        controls.addView(dotSliderRow("Opacity", MoveDots.MIN_OPACITY, MoveDots.MAX_OPACITY, state[1], false,
+            v -> { state[1] = v; previewView.invalidate(); }, MoveDots::setOpacity));
+        controls.addView(divider(16));
+        controls.addView(dotSliderRow("Size", MoveDots.MIN_SIZE, MoveDots.MAX_SIZE, state[2], false,
+            v -> { state[2] = v; previewView.invalidate(); }, MoveDots::setSize));
+        controls.addView(divider(16));
+        controls.addView(dotSliderRow("Glow", MoveDots.MIN_GLOW, MoveDots.MAX_GLOW, state[3], true,
+            v -> { state[3] = v; previewView.invalidate(); }, MoveDots::setGlow));
+
+        String note = Arcade.enabled()
+            ? "Turn off Arcade animations to see custom move dots on the board."
+            : "Works on every board even when Board colors is switched off.";
+        list.addView(caption(note));
+    }
+
+    private View moveDotsPreview(int dark, int light, int[] state) {
+        return new View(this) {
+            private final Paint sq = new Paint();
+            private final Path clip = new Path();
+            private final RectF rect = new RectF();
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float cell = Math.min(h, w / 4f);
+                float totalW = cell * 4f;
+                float startX = (w - totalW) / 2f;
+                float startY = (h - cell) / 2f;
+                clip.reset();
+                rect.set(startX, startY, startX + totalW, startY + cell);
+                clip.addRoundRect(rect, dp(10), dp(10), Path.Direction.CW);
+                canvas.save();
+                canvas.clipPath(clip);
+                for (int i = 0; i < 4; i++) {
+                    sq.setColor((i & 1) == 0 ? light : dark);
+                    float left = startX + i * cell;
+                    canvas.drawRect(left, startY, left + cell, startY + cell, sq);
+                    MoveDots.drawSquareHint(canvas, left, startY, cell, i >= 2,
+                        state[0], state[1], state[2], state[3]);
+                }
+                canvas.restore();
+            }
+        };
+    }
+
+    private interface IntConsumer {
+        void accept(int value);
+    }
+
+    private View dotSliderRow(String title, int min, int max, int initial, boolean zeroIsOff,
+                              IntConsumer onLive, IntConsumer onSave) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(16), dp(12), dp(16), dp(2));
+        TextView name = text(Strings.t(title), 14, UiKit.TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView valueText = text(formatSliderValue(initial, zeroIsOff), 13, accent);
+        valueText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        valueText.setGravity(Gravity.END);
+        valueText.setMinWidth(dp(42));
+        top.addView(valueText);
+        row.addView(top, matchWrap());
+
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(max - min);
+        slider.setProgress(Math.max(0, Math.min(max - min, initial - min)));
+        slider.setPadding(dp(8), dp(4), dp(8), dp(4));
+        slider.setProgressTintList(ColorStateList.valueOf(accent | 0xFF000000));
+        slider.setThumbTintList(ColorStateList.valueOf(accent | 0xFF000000));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int v = min + progress;
+                valueText.setText(formatSliderValue(v, zeroIsOff));
+                onLive.accept(v);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                onSave.accept(min + bar.getProgress());
+            }
+        });
+        LinearLayout.LayoutParams sp = matchWrap();
+        sp.setMargins(dp(8), dp(2), dp(8), dp(12));
+        row.addView(slider, sp);
+        return row;
+    }
+
+    private static String formatSliderValue(int value, boolean zeroIsOff) {
+        return zeroIsOff && value == 0 ? Strings.t("Off") : value + "%";
     }
 
     private void renderArcade() {
@@ -1219,8 +1356,8 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(header("Show"));
         LinearLayout show = card();
         list.addView(show, cardParams());
-        show.addView(switchRow("Best-move arrows", "Blue arrows for Stockfish's best lines.", Analysis.arrows(),
-            Analysis::setArrows));
+        show.addView(switchRow("Best-move arrows", "Arrows for Stockfish's top lines.", Analysis.arrows(),
+            on -> { Analysis.setArrows(on); render(); }));
         show.addView(divider(16));
         show.addView(switchRow("Eval bar", "Who's better, and by how much, on the board's left edge.", Analysis.bar(),
             Analysis::setBar));
@@ -1245,7 +1382,207 @@ public final class SettingsScreen extends ContextWrapper {
             render();
         }));
 
+        if (Analysis.arrows()) {
+            renderStockfishArrows(lines);
+        }
+
         list.addView(caption("Never during a game or in puzzles; deeper takes longer."));
+    }
+
+    private void renderStockfishArrows(int lines) {
+        int[] colors = {Analysis.arrowColor(0), Analysis.arrowColor(1), Analysis.arrowColor(2)};
+        int[] opacities = {Analysis.arrowOpacity(0), Analysis.arrowOpacity(1), Analysis.arrowOpacity(2)};
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(20), dp(20), dp(20), dp(8));
+        TextView hdrTitle = text(Strings.t("Arrow colors").toUpperCase(Locale.ROOT), 11f, 0xFF8A8680);
+        hdrTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        hdrTitle.setLetterSpacing(0.08f);
+        hdr.addView(hdrTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView resetBtn = text(Strings.t("Reset"), 12.5f, accent);
+        resetBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        resetBtn.setPadding(dp(8), dp(2), dp(2), dp(2));
+        Runnable syncReset = () -> {
+            boolean def = Analysis.isDefaultArrows();
+            resetBtn.setTextColor(def ? UiKit.MUTED : accent);
+            resetBtn.setAlpha(def ? 0.45f : 1f);
+            resetBtn.setBackground(def ? null : UiKit.ripple(this, 0, 6, 0));
+            resetBtn.setOnClickListener(def ? null : v -> {
+                Analysis.resetArrows();
+                render();
+            });
+            resetBtn.setClickable(!def);
+        };
+        syncReset.run();
+        hdr.addView(resetBtn);
+        list.addView(hdr, matchWrap());
+
+        View previewView = engineArrowsPreview(lines, colors, opacities);
+        LinearLayout previewCard = card();
+        previewCard.setPadding(dp(12), dp(12), dp(12), dp(12));
+        previewCard.addView(previewView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(104)));
+        list.addView(previewCard, cardParams(8));
+
+        LinearLayout box = card();
+        list.addView(box, cardParams());
+
+        String[] labels = {"Best move", "Line 2", "Line 3"};
+        for (int i = 0; i < lines; i++) {
+            int idx = i;
+            if (i > 0) box.addView(divider(16));
+            box.addView(arrowLineRow(labels[i], colors[i], opacities[i],
+                picked -> {
+                    Analysis.setArrowColor(idx, picked);
+                    render();
+                },
+                liveOpacity -> {
+                    opacities[idx] = liveOpacity;
+                    previewView.invalidate();
+                },
+                savedOpacity -> {
+                    Analysis.setArrowOpacity(idx, savedOpacity);
+                    syncReset.run();
+                }));
+        }
+    }
+
+    private View arrowLineRow(String title, int color, int opacity, ColorPicker.Listener onColor,
+                              IntConsumer onLiveOpacity, IntConsumer onSaveOpacity) {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(16), dp(12), dp(16), dp(2));
+        top.setBackground(UiKit.ripple(this));
+
+        View swatch = new View(this);
+        swatch.setBackground(UiKit.rounded(this, color | 0xFF000000, 7, 0x33FFFFFF));
+        top.addView(swatch, new LinearLayout.LayoutParams(dp(24), dp(24)));
+
+        TextView label = text(Strings.t(title), 14, UiKit.TEXT);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMarginStart(dp(12));
+        top.addView(label, lp);
+
+        TextView hex = text(String.format(Locale.ROOT, "#%06X", color & 0xFFFFFF), 12.5f, UiKit.MUTED);
+        hex.setTypeface(Typeface.MONOSPACE);
+        top.addView(hex);
+
+        TextView pct = text(opacity + "%", 12.5f, accent);
+        pct.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        pct.setGravity(Gravity.END);
+        pct.setMinWidth(dp(42));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pp.setMarginStart(dp(8));
+        top.addView(pct, pp);
+
+        top.setOnClickListener(view -> {
+            Activity owner = activity();
+            if (owner == null) return;
+            ColorPicker.show(owner, title, color, onColor);
+        });
+        block.addView(top, matchWrap());
+
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(Analysis.MAX_ARROW_OPACITY - Analysis.MIN_ARROW_OPACITY);
+        slider.setProgress(Math.max(0, opacity - Analysis.MIN_ARROW_OPACITY));
+        slider.setPadding(dp(8), dp(4), dp(8), dp(4));
+        slider.setProgressTintList(ColorStateList.valueOf(accent | 0xFF000000));
+        slider.setThumbTintList(ColorStateList.valueOf(accent | 0xFF000000));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int v = Analysis.MIN_ARROW_OPACITY + progress;
+                pct.setText(v + "%");
+                onLiveOpacity.accept(v);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                onSaveOpacity.accept(Analysis.MIN_ARROW_OPACITY + bar.getProgress());
+            }
+        });
+        LinearLayout.LayoutParams sp = matchWrap();
+        sp.setMargins(dp(8), dp(2), dp(8), dp(12));
+        block.addView(slider, sp);
+        return block;
+    }
+
+    private View engineArrowsPreview(int lines, int[] colors, int[] opacities) {
+        int dark = BoardColors.enabled() ? BoardColors.dark() : Color.parseColor(BoardColors.PRESETS[0][1]);
+        int light = BoardColors.enabled() ? BoardColors.light() : Color.parseColor(BoardColors.PRESETS[0][2]);
+        return new View(this) {
+            private final Paint sq = new Paint();
+            private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path clip = new Path();
+            private final Path arrowPath = new Path();
+            private final RectF rect = new RectF();
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float cell = Math.min(h / 2f, w / 6f);
+                float totalW = cell * 6f, totalH = cell * 2f;
+                float startX = (w - totalW) / 2f, startY = (h - totalH) / 2f;
+                clip.reset();
+                rect.set(startX, startY, startX + totalW, startY + totalH);
+                clip.addRoundRect(rect, dp(10), dp(10), Path.Direction.CW);
+                canvas.save();
+                canvas.clipPath(clip);
+                for (int r = 0; r < 2; r++) {
+                    for (int c = 0; c < 6; c++) {
+                        sq.setColor(((r + c) & 1) == 0 ? light : dark);
+                        canvas.drawRect(startX + c * cell, startY + r * cell,
+                            startX + (c + 1) * cell, startY + (r + 1) * cell, sq);
+                    }
+                }
+                arrowPaint.setStyle(Paint.Style.FILL);
+                // Three side-by-side arrows across the 6x2 strip (cols 0->1, 2->3, 4->5).
+                int count = Math.max(1, Math.min(3, lines));
+                for (int i = count - 1; i >= 0; i--) {
+                    int alpha = Math.round(255f * opacities[i] / 100f);
+                    arrowPaint.setColor((alpha << 24) | (colors[i] & 0x00FFFFFF));
+                    float fx = startX + (i * 2 + 0.5f) * cell;
+                    float fy = startY + 1.5f * cell;
+                    float tx = startX + (i * 2 + 1.5f) * cell;
+                    float ty = startY + 0.5f * cell;
+                    drawPreviewArrow(canvas, fx, fy, tx, ty, cell);
+                }
+                canvas.restore();
+            }
+
+            private void drawPreviewArrow(Canvas canvas, float fx, float fy, float tx, float ty, float size) {
+                float dx = tx - fx, dy = ty - fy;
+                float len = (float) Math.hypot(dx, dy);
+                if (len <= 0) return;
+                float alongX = dx / len, alongY = dy / len;
+                float acrossX = -alongY, acrossY = alongX;
+                float n = size * 0.11f, r = size * 0.36f, a = size * 0.26f, tail = size * 0.18f;
+                float neck = len - r;
+                float[] pts = {-n, tail, -n, neck, -a, neck, 0, len, a, neck, n, neck, n, tail};
+                arrowPath.reset();
+                for (int k = 0; k < pts.length; k += 2) {
+                    float px = fx + pts[k] * acrossX + pts[k + 1] * alongX;
+                    float py = fy + pts[k] * acrossY + pts[k + 1] * alongY;
+                    if (k == 0) arrowPath.moveTo(px, py);
+                    else arrowPath.lineTo(px, py);
+                }
+                arrowPath.close();
+                canvas.drawPath(arrowPath, arrowPaint);
+            }
+        };
     }
 
     private void renderGameReview() {
