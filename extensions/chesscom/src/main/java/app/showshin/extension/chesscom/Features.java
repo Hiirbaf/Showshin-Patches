@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.List;
 
+import app.showshin.extension.chesscom.discord.DiscordPresence;
+
 /** A feature shows in Showshin's Patches only when its patch was applied, which makes its marker below return true. */
 public final class Features {
     public static final String LIMIT_TOASTS = "limit_toasts";
@@ -229,6 +231,13 @@ public final class Features {
     public static void setEnabled(String id, boolean enabled) {
         SharedPreferences preferences = preferences();
         if (preferences != null) preferences.edit().putBoolean(id, enabled).apply();
+        if (DISCORD.equals(id)) {
+            try {
+                DiscordPresence.refresh();
+            } catch (Throwable failure) {
+                Utils.logError("Discord could not refresh", failure);
+            }
+        }
     }
 
     private static SharedPreferences preferences;
