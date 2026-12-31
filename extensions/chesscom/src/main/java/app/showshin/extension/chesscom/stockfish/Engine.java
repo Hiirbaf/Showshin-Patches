@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import app.showshin.extension.chesscom.Utils;
 
@@ -272,6 +273,38 @@ public class Engine {
             : "position fen " + positionFen;
     }
 
+    /**
+     * For each ply {@code i}, returns the latest ply {@code <= i} where the halfmove clock is 0
+     * (after a pawn move or capture). No 3-fold repetition or 50-move count can span earlier than
+     * that ply, so UCI {@code position} only needs moves from {@code fens[base[i]]} onward.
+     */
+    public static int[] irreversibleBases(String[] fens) {
+        int n = fens == null ? 0 : fens.length;
+        int[] bases = new int[n];
+        int lastIrrev = 0;
+        for (int i = 0; i < n; i++) {
+            String fen = fens[i];
+            if (fen != null && isHalfmoveZero(fen)) lastIrrev = i;
+            bases[i] = lastIrrev;
+        }
+        return bases;
+    }
+
+    private static boolean isHalfmoveZero(String fen) {
+        int spaces = 0, len = fen.length();
+        for (int i = 0; i < len; i++) {
+            if (fen.charAt(i) == ' ') {
+                spaces++;
+                if (spaces == 4) {
+                    int start = i + 1;
+                    return start < len && fen.charAt(start) == '0'
+                        && (start + 1 == len || fen.charAt(start + 1) == ' ');
+                }
+            }
+        }
+        return false;
+    }
+
     /** Clears the transposition table between reviewed games. */
     public void newGame() {
         send("ucinewgame");
@@ -316,10 +349,37 @@ public class Engine {
         if (currentOutput != null) currentOutput.close();
         PrintWriter writer = stdin;
         stdin = null;
-        if (writer != null) writer.println("quit");
+        if (writer != null) {
+            try {
+                writer.println("stop");
+                writer.println("quit");
+                writer.flush();
+                writer.close();
+            } catch (Throwable ignored) {}
+        }
         Process current = process;
         process = null;
-        if (current != null) current.destroy();
+        if (current != null) {
+            try { current.getOutputStream().close(); } catch (Throwable ignored) {}
+            try { current.getInputStream().close(); } catch (Throwable ignored) {}
+            try { current.getErrorStream().close(); } catch (Throwable ignored) {}
+            current.destroy();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                final Process proc = current;
+                Thread reaper = new Thread(() -> {
+                    try {
+                        if (!proc.waitFor(150, TimeUnit.MILLISECONDS)) {
+                            proc.destroyForcibly();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        proc.destroyForcibly();
+                    } catch (Throwable ignored) {}
+                }, "MorpheSfReaper");
+                reaper.setDaemon(true);
+                reaper.start();
+            }
+        }
         closeTransport();
     }
 

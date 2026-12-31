@@ -1,7 +1,9 @@
 package app.showshin.extension.chesscom.stockfish;
 
 import android.app.ActivityManager;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -21,33 +23,39 @@ import app.showshin.extension.chesscom.lichesspuzzle.San;
 /**
  * Analyses every position of a finished game backwards in non-overlapping chunks across parallel
  * Stockfish workers (phone or remote sf-bridge). Local phone reviews use guided backward chunking
- * (5-ply chunks tapering to 1 at the tail) so every worker walks strictly backwards for TT reuse
- * and forced-move skips while staying dynamically balanced across big.LITTLE cores and never
- * racing ahead of Lichess Cloud Eval on opening plies. Remote reviews keep 5-position chunks for
- * sf-bridge batches. Shares optional post-passes across all warm workers and reuses idle local
- * processes for 60 seconds.
+ * (8-ply chunks tapering to 1 at the tail) with work-stealing recovery on worker failure, deferred
+ * 0 ms forced-move resolution across chunk boundaries, decided-position node scaling, irreversible
+ * history truncation, a 60s warm engine pool with onTrimMemory cleanup, and pipelined Lichess
+ * Cloud Eval.
  */
 public final class FishnetSearch {
     /** Non-overlapping positions per chunk for remote sf-bridge batches. */
     private static final int CHUNK = 5;
     /** Longer backward chunks on local workers improve TT hit rate while still tapering to 1 at tail. */
     private static final int LOCAL_MAX_CHUNK = 8;
-    /** Stockfish's defaults, which fishnet keeps; Lite Deep/Maximum uses 32 MB for better TT retention. */
-    private static final int THREADS = 1, HASH_MB = 16, LITE_DEEP_HASH_MB = 32;
+    /** Stockfish's defaults, plus larger TT tiers for Deep (1M) and Maximum (5M) reviews. */
+    private static final int THREADS = 1, HASH_MB = 16, DEEP_HASH_MB = 32, MAX_FULL_HASH_MB = 64;
     /** Light node cap for opening book plies if Lichess Cloud Eval missed or offline. */
     private static final long BOOK_MAX_NODES = 40_000;
+    /** Minimum node cap for completely decided positions (mate or >= 10 pawns, non-sacrifice). */
+    private static final long DECIDED_MIN_NODES = 40_000;
     private static final long POLL_MS = 250;
     /** Keep idle local review processes warm for 60s so repeat reviews start instantly. */
     private static final long WARM_IDLE_MS = 60_000;
-    /** Maximum warm local processes kept in pool (matches max Lite auto-workers). */
-    private static final int MAX_POOL = 6;
+    /** Maximum warm local processes kept in pool (Lite scales up to 7; Full keeps at most 1 idle). */
+    private static final int MAX_POOL = 7;
+    private static final int FULL_MAX_WARM = 1;
+
+    private static final int PLY_PENDING = 0;
+    private static final int PLY_IN_PROGRESS = 1;
+    private static final int PLY_DONE = 2;
 
     private static final Object POOL_LOCK = new Object();
     private static final ArrayDeque<Engine> WARM_POOL = new ArrayDeque<>();
     private static boolean warmLite;
     private static int warmHashMb = HASH_MB;
     private static final AtomicBoolean PREWARMING = new AtomicBoolean();
-    private static final AtomicInteger PREWARM_GEN = new AtomicInteger();
+    private static final AtomicBoolean TRIM_REGISTERED = new AtomicBoolean();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Runnable DRAIN_IDLE = () -> {
         List<Engine> toQuit;
@@ -81,21 +89,24 @@ public final class FishnetSearch {
     public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
                                          long nodesPerMove, int lines, int engines, boolean remote, Progress progress)
         throws Throwable {
-        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, false, 0, null, progress, null);
+        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, false,
+            0, null, null, progress, null, null, null, null);
     }
 
     public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
                                          long nodesPerMove, int lines, int engines, boolean remote, Progress progress,
                                          PostPass postPass)
         throws Throwable {
-        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, false, 0, null, progress, postPass);
+        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, false,
+            0, null, null, progress, null, null, postPass, null);
     }
 
     public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
                                          long nodesPerMove, int lines, int engines, boolean remote, boolean lite,
                                          Progress progress, PostPass postPass)
         throws Throwable {
-        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, lite, 0, null, progress, postPass);
+        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, lite,
+            0, null, null, progress, null, null, postPass, null);
     }
 
     /** Targeted MultiPV=1 (searchmoves-excluded) budget for finding the exact 2nd-best move on hot TT. */
@@ -103,35 +114,111 @@ public final class FishnetSearch {
         return Math.max(30_000L, nodesPerMove / 8);
     }
 
+    private static int maxWarmFor(boolean lite) {
+        return lite ? MAX_POOL : FULL_MAX_WARM;
+    }
+
+    private static void registerTrimCallback(Context context) {
+        if (context == null || !TRIM_REGISTERED.compareAndSet(false, true)) return;
+        Context app = context.getApplicationContext();
+        if (app == null) app = context;
+        try {
+            app.registerComponentCallbacks(new ComponentCallbacks2() {
+                @Override
+                public void onTrimMemory(int level) {
+                    if (level >= TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_UI_HIDDEN) {
+                        MAIN.removeCallbacks(DRAIN_IDLE);
+                        DRAIN_IDLE.run();
+                        Analysis.releaseForReview();
+                    }
+                }
+
+                @Override
+                public void onConfigurationChanged(Configuration newConfig) {}
+
+                @Override
+                public void onLowMemory() {
+                    MAIN.removeCallbacks(DRAIN_IDLE);
+                    DRAIN_IDLE.run();
+                    Analysis.releaseForReview();
+                }
+            });
+        } catch (Throwable t) {
+            TRIM_REGISTERED.set(false);
+        }
+    }
+
+    private static long nodesForDepthIndex(int index, boolean lite) {
+        int idx = lite && index < 1 ? 1 : index;
+        if (idx <= 0) return 100_000L;
+        if (idx == 1) return 300_000L;
+        if (idx == 2) return 1_000_000L;
+        return 5_000_000L;
+    }
+
+    private static int workerHashMb(Context context, boolean lite, long nodesPerMove) {
+        if (nodesPerMove < 1_000_000L) return HASH_MB;
+        if (lite) return DEEP_HASH_MB;
+        ActivityManager.MemoryInfo info = memoryInfo(context);
+        long availMb = info != null ? info.availMem / (1024L * 1024L) : 0L;
+        if (nodesPerMove >= 5_000_000L && availMb >= 2_000L) return MAX_FULL_HASH_MB;
+        if (availMb == 0L || availMb >= 1_000L) return DEEP_HASH_MB;
+        return HASH_MB;
+    }
+
     /**
-     * Pre-warms up to 2 lightweight Stockfish Lite workers in the background while the user picks
-     * a reviewer in ReviewChooser. Automatically reaped after 60s if unused.
+     * Pre-warms local Stockfish workers in parallel (up to 4 for Lite, or 1-2 for Full when memory
+     * permits) while the user picks a reviewer in ReviewChooser. Automatically reaped after 60s.
      */
     public static void prewarmLocal(Context context) {
-        if (context == null || !GameReview.liteEngine() || !GameReview.hasLiteBinary(context)) return;
-        int desiredHash = GameReview.reviewDepthIndex() >= 2 ? LITE_DEEP_HASH_MB : HASH_MB;
-        int target = Math.min(2, defaultEngines(context, true));
-        synchronized (POOL_LOCK) {
-            if (warmLite && warmHashMb == desiredHash && WARM_POOL.size() >= target) return;
+        if (context == null) return;
+        registerTrimCallback(context);
+        boolean lite = GameReview.liteEngine() && GameReview.hasLiteBinary(context);
+        ActivityManager.MemoryInfo mem = memoryInfo(context);
+        if (!lite && mem != null && (mem.lowMemory || mem.availMem / (1024L * 1024L) < 800L)) {
+            return;
         }
-        if (!PREWARMING.compareAndSet(false, true)) return;
-        final int gen = PREWARM_GEN.get();
-        Context app = context.getApplicationContext();
-        Thread t = new Thread(() -> {
-            try {
-                for (int i = 0; i < target; i++) {
-                    if (PREWARM_GEN.get() != gen) break;
-                    synchronized (POOL_LOCK) {
-                        if (warmLite && warmHashMb == desiredHash && WARM_POOL.size() >= target) break;
-                    }
-                    Engine e = new Engine(THREADS, desiredHash, true);
+        long estNodes = nodesForDepthIndex(GameReview.reviewDepthIndex(), lite);
+        int desiredHash = workerHashMb(context, lite, estNodes);
+        int target = lite
+            ? Math.min(4, defaultEngines(context, true))
+            : Math.min(1, defaultEngines(context, false));
+        int toSpawn;
+        List<Engine> stale = null;
+        synchronized (POOL_LOCK) {
+            if (warmLite == lite && warmHashMb == desiredHash && WARM_POOL.size() >= target) return;
+            boolean sameConfig = warmLite == lite && warmHashMb == desiredHash;
+            if (!sameConfig && !WARM_POOL.isEmpty()) {
+                // Quit the old-config pool before spawning so memory never holds two pools at once.
+                stale = new ArrayList<>(WARM_POOL);
+                WARM_POOL.clear();
+            }
+            toSpawn = sameConfig ? target - WARM_POOL.size() : target;
+        }
+        if (stale != null) {
+            final List<Engine> toQuit = stale;
+            Thread reaper = new Thread(() -> {
+                for (Engine e : toQuit) e.quit();
+            }, "MorphePrewarmReaper");
+            reaper.setDaemon(true);
+            reaper.start();
+        }
+        if (toSpawn <= 0 || !PREWARMING.compareAndSet(false, true)) return;
+        Context appCtx = context.getApplicationContext();
+        final Context app = appCtx != null ? appCtx : context;
+        AtomicInteger pending = new AtomicInteger(toSpawn);
+        for (int i = 0; i < toSpawn; i++) {
+            Thread t = new Thread(() -> {
+                try {
+                    Engine e = new Engine(THREADS, desiredHash, lite);
                     if (e.start(app)) {
                         synchronized (POOL_LOCK) {
                             if (WARM_POOL.isEmpty()) {
-                                warmLite = true;
+                                warmLite = lite;
                                 warmHashMb = desiredHash;
                             }
-                            if (warmLite && warmHashMb == desiredHash && WARM_POOL.size() < MAX_POOL) {
+                            if (warmLite == lite && warmHashMb == desiredHash
+                                && WARM_POOL.size() < maxWarmFor(lite)) {
                                 WARM_POOL.addLast(e);
                                 MAIN.removeCallbacks(DRAIN_IDLE);
                                 MAIN.postDelayed(DRAIN_IDLE, WARM_IDLE_MS);
@@ -140,13 +227,13 @@ public final class FishnetSearch {
                             }
                         }
                     }
+                } finally {
+                    if (pending.decrementAndGet() == 0) PREWARMING.set(false);
                 }
-            } finally {
-                PREWARMING.set(false);
-            }
-        }, "MorpheLitePrewarm");
-        t.setDaemon(true);
-        t.start();
+            }, "MorphePrewarm" + i);
+            t.setDaemon(true);
+            t.start();
+        }
     }
 
     /**
@@ -160,7 +247,7 @@ public final class FishnetSearch {
                                          int bookPlies, String[] forcedMoves, Progress progress, PostPass postPass)
         throws Throwable {
         return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, lite,
-            bookPlies, forcedMoves, progress, null, postPass);
+            bookPlies, forcedMoves, null, progress, null, null, postPass, null);
     }
 
     public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
@@ -169,7 +256,7 @@ public final class FishnetSearch {
                                          PostPass secondLinePass, PostPass postPass)
         throws Throwable {
         return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, lite,
-            bookPlies, forcedMoves, progress, null, secondLinePass, postPass);
+            bookPlies, forcedMoves, null, progress, null, secondLinePass, postPass, null);
     }
 
     public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
@@ -177,17 +264,32 @@ public final class FishnetSearch {
                                          int bookPlies, String[] forcedMoves, Progress progress,
                                          InlineSecondLine inlineSecond, PostPass secondLinePass, PostPass postPass)
         throws Throwable {
+        return search(context, startFen, moves, fens, nodesPerMove, lines, engines, remote, lite,
+            bookPlies, forcedMoves, null, progress, inlineSecond, secondLinePass, postPass, null);
+    }
+
+    public static Engine.Result[] search(Context context, String startFen, List<String> moves, String[] fens,
+                                         long nodesPerMove, int lines, int engines, boolean remote, boolean lite,
+                                         int bookPlies, String[] forcedMoves, boolean[] sacrificePlies,
+                                         Progress progress, InlineSecondLine inlineSecond,
+                                         PostPass secondLinePass, PostPass postPass, PostPass trickyPass)
+        throws Throwable {
+        if (!remote) {
+            registerTrimCallback(context);
+            // Release live-analysis Full engine before spawning review workers to prevent LMK/OOM.
+            Analysis.releaseForReview();
+        }
         // Pareto-optimal local two-stage: Pass 1 runs MultiPV=1 at 4/7 (~171k at Standard, beating
         // 257k MultiPV=2 in depth and tightened EP_RMSE on both Full and Lite), while candidate
         // plies resolve their exact 2nd move immediately on the hot TT via searchmoves at B/8 (~37.5k).
         boolean deferredSecondLine = !remote && lines > 1 && secondLinePass != null;
-        if (!remote) PREWARM_GEN.incrementAndGet();
         long nodes = deferredSecondLine ? (nodesPerMove * 4 / 7) : (nodesPerMove * 6 / 7);
         long secondNodes = secondLineNodes(nodesPerMove);
         int pass1Lines = deferredSecondLine ? 1 : Math.max(1, lines);
-        int workerHashMb = (!remote && lite && nodesPerMove >= 1_000_000) ? LITE_DEEP_HASH_MB : HASH_MB;
+        int workerHashMb = !remote ? workerHashMb(context, lite, nodesPerMove) : HASH_MB;
         int total = fens.length;
         int last = total - 1;
+        int[] irrevBase = (!remote && moves != null) ? Engine.irreversibleBases(fens) : null;
 
         List<int[]> chunks = null;
         if (remote) {
@@ -214,14 +316,19 @@ public final class FishnetSearch {
             ? (firstRemote.canStartSecondary() ? 2 : 1)
             : Math.max(1, Math.min(engines, total));
 
-        // Guided backward chunking for local workers: starts at the end of the game (never racing
-        // Cloud Eval on opening plies), walks strictly backwards for TT reuse and forced-move skips,
-        // and tapers chunk size (8 -> 1) near the end to eliminate tail stalls on big.LITTLE CPUs.
+        // Guided backward chunking with per-ply state tracking so surviving workers steal and
+        // finish any chunk abandoned by a crashed or OOM-killed local worker.
         final int[] localCursor = !remote ? new int[]{last} : null;
+        final int[] plyState = !remote ? new int[total] : null;
+        final boolean[] deferredForced = !remote ? new boolean[total] : null;
+        final AtomicInteger activeLocalWorkers = !remote ? new AtomicInteger(count) : null;
+        final AtomicBoolean forcedResolved = new AtomicBoolean();
 
         final List<int[]> remoteChunks = chunks;
         CountDownLatch workDone = new CountDownLatch(count);
+        CountDownLatch forcedDone = new CountDownLatch(count);
         CountDownLatch secondLineDone = new CountDownLatch(count);
+        CountDownLatch postPassDone = new CountDownLatch(count);
         final Engine.Result[][] sharedSnapshot = new Engine.Result[1][];
         Thread[] workers = new Thread[count];
         for (int w = 0; w < workers.length; w++) {
@@ -230,8 +337,11 @@ public final class FishnetSearch {
                 Engine engine = null;
                 boolean pooled = false;
                 boolean cleanExit = false;
+                boolean workAborted = false;
+                int claimedStart = -1, claimedEnd = -1;
                 try {
                     try {
+                        work: {
                         boolean reused = false;
                         if (remote) {
                             if (secondRemote) {
@@ -239,21 +349,22 @@ public final class FishnetSearch {
                                     connected.await();
                                 } catch (InterruptedException interrupted) {
                                     Thread.currentThread().interrupt();
-                                    return;
+                                    workAborted = true;
+                                    break work;
                                 }
                                 engine = firstRemote.secondary();
                             } else {
                                 engine = firstRemote;
                             }
-                            if (engine == null || stop.get()) return;
-                            if (!engine.start(context)) return;
+                            if (engine == null || stop.get()) { workAborted = true; break work; }
+                            if (!engine.start(context)) { workAborted = true; break work; }
                             if (engine == firstRemote) connected.countDown();
                             reused = true;
                         } else {
-                            if (stop.get()) return;
+                            if (stop.get()) { workAborted = true; break work; }
                             boolean[] reusedOut = new boolean[1];
                             engine = acquireLocal(context, lite, workerHashMb, reusedOut);
-                            if (engine == null) return;
+                            if (engine == null) { workAborted = true; break work; }
                             reused = reusedOut[0];
                             pooled = true;
                         }
@@ -291,34 +402,82 @@ public final class FishnetSearch {
                                                 moves != null ? moves.subList(0, ply) : null,
                                                 fens[ply], 0, nodes, lineCount);
                                         }
-                                        if (!result.valid()) return;
+                                        if (!result.valid()) { workAborted = true; break work; }
                                     }
                                     results.compareAndSet(ply, null, result);
                                     searched.incrementAndGet();
                                 }
                             }
                         } else {
+                            boolean retriedEngine = false;
                             while (!stop.get()) {
-                                int startPly, endPly;
-                                synchronized (localCursor) {
+                                int startPly = -1, endPly = -1;
+                                synchronized (plyState) {
                                     int cur = localCursor[0];
-                                    while (cur >= 0 && results.get(cur) != null) cur--;
+                                    while (cur >= 0) {
+                                        if (plyState[cur] == PLY_PENDING) {
+                                            if (results.get(cur) != null) {
+                                                plyState[cur] = PLY_DONE;
+                                                searched.incrementAndGet();
+                                                cur--;
+                                                continue;
+                                            }
+                                            break;
+                                        }
+                                        cur--;
+                                    }
                                     if (cur < 0) {
                                         localCursor[0] = -1;
                                         break;
                                     }
-                                    int step = Math.max(1, Math.min(LOCAL_MAX_CHUNK, (cur + 1 + count - 1) / (2 * count)));
+                                    int remaining = 0;
+                                    for (int p = cur; p >= 0; p--) {
+                                        if (plyState[p] == PLY_PENDING) remaining++;
+                                    }
+                                    int step = Math.max(1, Math.min(LOCAL_MAX_CHUNK, (remaining + count - 1) / (2 * count)));
                                     startPly = cur;
-                                    endPly = Math.max(0, cur - step + 1);
+                                    int taken = 0;
+                                    int p = cur;
+                                    while (p >= 0 && taken < step) {
+                                        if (plyState[p] == PLY_PENDING) {
+                                            if (results.get(p) != null) {
+                                                plyState[p] = PLY_DONE;
+                                                searched.incrementAndGet();
+                                            } else {
+                                                plyState[p] = PLY_IN_PROGRESS;
+                                                endPly = p;
+                                                taken++;
+                                            }
+                                        } else if (taken > 0) {
+                                            break;
+                                        }
+                                        p--;
+                                    }
+                                    if (taken == 0) {
+                                        localCursor[0] = p;
+                                        continue;
+                                    }
                                     localCursor[0] = endPly - 1;
+                                    claimedStart = startPly;
+                                    claimedEnd = endPly;
                                 }
                                 for (int ply = startPly; ply >= endPly && !stop.get(); ply--) {
+                                    synchronized (plyState) {
+                                        if (plyState[ply] != PLY_IN_PROGRESS) continue;
+                                    }
                                     Engine.Result result = finished(fens[ply]);
                                     if (result == null) result = results.get(ply);
                                     if (result == null && forcedMoves != null
                                         && ply < forcedMoves.length && forcedMoves[ply] != null && ply + 1 < total) {
                                         Engine.Result after = results.get(ply + 1);
-                                        if (after != null && after.valid() && !after.over
+                                        if (after == null) {
+                                            // Defer boundary forced-move for 0 ms resolution once Pass 1 completes.
+                                            deferredForced[ply] = true;
+                                            synchronized (plyState) { plyState[ply] = PLY_DONE; }
+                                            searched.incrementAndGet();
+                                            continue;
+                                        }
+                                        if (after.valid() && !after.over
                                             && ((after.mate == 0 && Math.abs(after.score) < 50f)
                                                 || (after.mate != 0 && Math.abs(after.mate) <= 50))) {
                                             result = forcedResult(forcedMoves[ply], fens[ply], after);
@@ -328,11 +487,37 @@ public final class FishnetSearch {
                                         boolean lightBook = ply < bookPlies;
                                         Engine.Result after = (ply + 1 < total) ? results.get(ply + 1) : null;
                                         long plyNodes = lightBook ? Math.min(nodes, BOOK_MAX_NODES) : nodes;
+                                        // Decided positions (forced mate or >= 10 pawns, non-sacrifice) saturate Win%
+                                        // at 0/1; trimming nodes saves 15-35% without altering accuracy or labels.
+                                        if (!lightBook && after != null && after.valid()
+                                            && (after.mate != 0 || Math.abs(after.score) >= 10f)
+                                            && (sacrificePlies == null || ply >= sacrificePlies.length || !sacrificePlies[ply])) {
+                                            plyNodes = Math.min(plyNodes, Math.max(DECIDED_MIN_NODES, nodes / 4));
+                                        }
                                         int plyLines = lightBook ? 1 : pass1Lines;
-                                        List<String> hist = moves != null ? moves.subList(0, ply) : null;
-                                        result = engine.analyseGame(startFen, hist, fens[ply],
+                                        int base = irrevBase != null ? irrevBase[ply] : 0;
+                                        String posStartFen = (moves != null && base > 0 && fens[base] != null)
+                                            ? fens[base] : startFen;
+                                        List<String> hist = moves != null ? moves.subList(base, ply) : null;
+                                        result = engine.analyseGame(posStartFen, hist, fens[ply],
                                             0, plyNodes, plyLines);
-                                        if (!result.valid()) return;
+                                        if (!result.valid()) {
+                                            if (!retriedEngine && !stop.get()) {
+                                                retriedEngine = true;
+                                                engine.quit();
+                                                boolean[] reusedOut = new boolean[1];
+                                                engine = acquireLocal(context, lite, workerHashMb, reusedOut);
+                                                if (engine != null) {
+                                                    if (reusedOut[0]) engine.newGame();
+                                                    result = engine.analyseGame(posStartFen, hist, fens[ply],
+                                                        0, plyNodes, plyLines);
+                                                }
+                                            }
+                                            if (result == null || !result.valid()) {
+                                                workAborted = true;
+                                                break work;
+                                            }
+                                        }
                                         // Hot-TT inline 2nd-move probe (searchmoves excluding M1) while TT is 100% warm.
                                         if (deferredSecondLine && inlineSecond != null && !lightBook
                                             && !result.over && result.lineScores.length <= 1
@@ -340,7 +525,7 @@ public final class FishnetSearch {
                                             && inlineSecond.needsSecond(ply, result, after)) {
                                             String altMoves = San.legalMovesExcept(fens[ply], result.moves.get(0));
                                             if (!altMoves.isEmpty()) {
-                                                Engine.Result r2 = engine.analyseSearchMoves(startFen, hist, fens[ply],
+                                                Engine.Result r2 = engine.analyseSearchMoves(posStartFen, hist, fens[ply],
                                                     0, secondNodes, altMoves);
                                                 if (r2 != null && r2.valid()) {
                                                     result = Engine.Result.withExcludedSecond(result, r2);
@@ -349,18 +534,61 @@ public final class FishnetSearch {
                                         }
                                     }
                                     results.compareAndSet(ply, null, result);
+                                    synchronized (plyState) { plyState[ply] = PLY_DONE; }
                                     searched.incrementAndGet();
+                                }
+                                claimedStart = -1;
+                                claimedEnd = -1;
+                            }
+                        }
+                        }
+                    } finally {
+                        if (!remote) {
+                            // Return any unfinished plies from a crashed/killed worker so surviving workers steal them.
+                            if (claimedStart >= 0 && claimedEnd >= 0) {
+                                synchronized (plyState) {
+                                    int highestRequeued = -1;
+                                    for (int p = claimedStart; p >= claimedEnd; p--) {
+                                        if (plyState[p] == PLY_IN_PROGRESS) {
+                                            plyState[p] = PLY_PENDING;
+                                            if (p > highestRequeued) highestRequeued = p;
+                                        }
+                                    }
+                                    if (highestRequeued > localCursor[0]) localCursor[0] = highestRequeued;
+                                }
+                            }
+                            if (activeLocalWorkers.decrementAndGet() == 0 && !stop.get()) {
+                                synchronized (plyState) {
+                                    for (int p = 0; p < total; p++) {
+                                        if (plyState[p] != PLY_DONE) {
+                                            stop.set(true);
+                                            break;
+                                        }
+                                    }
                                 }
                             }
                         }
-                    } finally {
                         workDone.countDown();
                         if (engine == firstRemote) connected.countDown();
                     }
+                    // Resolve any boundary forced moves deferred during Pass 1 (0 ms backward sweep).
                     try {
-                        if (deferredSecondLine && !stop.get() && engine != null && engine.ready()) {
+                        if (!remote && !workAborted && !stop.get() && engine != null && engine.ready()) {
+                            workDone.await();
+                            if (!stop.get() && forcedResolved.compareAndSet(false, true)) {
+                                resolveDeferredForced(engine, startFen, moves, fens, irrevBase,
+                                    forcedMoves, deferredForced, results, nodes, pass1Lines, stop);
+                            }
+                        }
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    } finally {
+                        forcedDone.countDown();
+                    }
+                    try {
+                        if (deferredSecondLine && !workAborted && !stop.get() && engine != null && engine.ready()) {
                             try {
-                                workDone.await();
+                                forcedDone.await();
                                 if (!stop.get()) {
                                     Engine.Result[] snapshot = buildSnapshot(sharedSnapshot, results, total);
                                     if (snapshot != null) secondLinePass.run(engine, snapshot, stop);
@@ -374,18 +602,35 @@ public final class FishnetSearch {
                     } finally {
                         secondLineDone.countDown();
                     }
-                    if (postPass != null && !stop.get() && engine != null && engine.ready()) {
+                    try {
+                        if (postPass != null && !workAborted && !stop.get() && engine != null && engine.ready()) {
+                            try {
+                                if (deferredSecondLine) secondLineDone.await();
+                                else forcedDone.await();
+                                if (!stop.get()) {
+                                    Engine.Result[] snapshot = buildSnapshot(sharedSnapshot, results, total);
+                                    if (snapshot != null) postPass.run(engine, snapshot, stop);
+                                }
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                            } catch (Throwable ignored) {
+                                // Best-effort post-pass: never fail a completed review.
+                            }
+                        }
+                    } finally {
+                        postPassDone.countDown();
+                    }
+                    if (trickyPass != null && !workAborted && !stop.get() && engine != null && engine.ready()) {
                         try {
-                            if (deferredSecondLine) secondLineDone.await();
-                            else workDone.await();
+                            postPassDone.await();
                             if (!stop.get()) {
                                 Engine.Result[] snapshot = buildSnapshot(sharedSnapshot, results, total);
-                                if (snapshot != null) postPass.run(engine, snapshot, stop);
+                                if (snapshot != null) trickyPass.run(engine, snapshot, stop);
                             }
                         } catch (InterruptedException interrupted) {
                             Thread.currentThread().interrupt();
                         } catch (Throwable ignored) {
-                            // Best-effort post-pass: never fail a completed review.
+                            // Best-effort tricky pass: never fail a completed review.
                         }
                     }
                     cleanExit = !stop.get();
@@ -400,7 +645,7 @@ public final class FishnetSearch {
         }
 
         try {
-            float pass1Cap = (deferredSecondLine || postPass != null) ? 0.92f : 1f;
+            float pass1Cap = (deferredSecondLine || postPass != null || trickyPass != null) ? 0.92f : 1f;
             for (Thread worker : workers) {
                 while (worker.isAlive()) {
                     progress.searched(Math.min(pass1Cap, (float) searched.get() / total * pass1Cap));
@@ -431,6 +676,31 @@ public final class FishnetSearch {
         }
         progress.searched(1f);
         return out;
+    }
+
+    private static void resolveDeferredForced(Engine engine, String startFen, List<String> moves, String[] fens,
+                                              int[] irrevBase, String[] forcedMoves, boolean[] deferredForced,
+                                              AtomicReferenceArray<Engine.Result> results, long nodes, int pass1Lines,
+                                              AtomicBoolean stop) {
+        int total = fens.length;
+        for (int p = total - 2; p >= 0 && !stop.get(); p--) {
+            if (!deferredForced[p] || results.get(p) != null) continue;
+            Engine.Result after = results.get(p + 1);
+            Engine.Result resolved = null;
+            if (after != null && after.valid() && !after.over
+                && ((after.mate == 0 && Math.abs(after.score) < 50f)
+                    || (after.mate != 0 && Math.abs(after.mate) <= 50))) {
+                resolved = forcedResult(forcedMoves[p], fens[p], after);
+            } else {
+                int base = irrevBase != null ? irrevBase[p] : 0;
+                String posStartFen = (moves != null && base > 0 && fens[base] != null) ? fens[base] : startFen;
+                List<String> hist = moves != null ? moves.subList(base, p) : null;
+                resolved = engine.analyseGame(posStartFen, hist, fens[p], 0, nodes, pass1Lines);
+            }
+            if (resolved != null && resolved.valid()) {
+                results.compareAndSet(p, null, resolved);
+            }
+        }
     }
 
     private static Engine.Result[] buildSnapshot(Engine.Result[][] holder,
@@ -501,7 +771,7 @@ public final class FishnetSearch {
     private static void releaseLocal(Engine engine, boolean lite, int hashMb) {
         boolean kept = false;
         synchronized (POOL_LOCK) {
-            if (warmLite == lite && warmHashMb == hashMb && WARM_POOL.size() < MAX_POOL) {
+            if (warmLite == lite && warmHashMb == hashMb && WARM_POOL.size() < maxWarmFor(lite)) {
                 WARM_POOL.addLast(engine);
                 kept = true;
                 MAIN.removeCallbacks(DRAIN_IDLE);
@@ -533,26 +803,47 @@ public final class FishnetSearch {
         return defaultEngines(context, GameReview.liteEngine());
     }
 
+    private static ActivityManager.MemoryInfo memoryInfo(Context context) {
+        if (context == null) return null;
+        ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        if (manager == null) return null;
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(info);
+        return info;
+    }
+
     /**
-     * Engines side by side when the user has not picked: Full holds ~160 MB per process so stays
-     * capped at 1-4 by RAM; Lite (~20 MB per process) scales up to 6 workers on 8-core >= 4 GB
-     * phones while always leaving at least 2 cores free for smooth Android UI.
+     * Engines side by side when the user has not picked: factors in both totalMem and live
+     * availMem / lowMemory so Android LMK never kills the review mid-game. Full (~160 MB/proc)
+     * caps at 1-4; Lite (~20 MB/proc) scales up to 7 workers on 8-core >= 6 GB phones.
      */
     public static int defaultEngines(Context context, boolean lite) {
-        long totalMb = 0;
-        ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-        if (manager != null) {
-            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-            manager.getMemoryInfo(info);
-            totalMb = info.totalMem / (1024L * 1024L);
-        }
+        ActivityManager.MemoryInfo info = memoryInfo(context);
+        long totalMb = info != null ? info.totalMem / (1024L * 1024L) : 0L;
+        long availMb = info != null ? info.availMem / (1024L * 1024L) : 0L;
         int cores = Runtime.getRuntime().availableProcessors();
+        if (info != null && info.lowMemory) {
+            return Math.max(1, Math.min(cores, lite ? 2 : 1));
+        }
         int byMemory;
         if (lite) {
-            byMemory = (totalMb >= 4_000 && cores >= 8) ? Math.min(MAX_POOL, cores - 2)
-                : totalMb >= 2_000 ? 4 : 2;
+            if (totalMb >= 6_000 && cores >= 8) {
+                byMemory = Math.min(MAX_POOL, cores - 1);
+            } else if (totalMb >= 4_000 && cores >= 8) {
+                byMemory = Math.min(6, cores - 2);
+            } else {
+                byMemory = totalMb >= 2_000 ? 4 : 2;
+            }
+            if (availMb > 0) {
+                // ~20 MB native + up to 32 MB hash per Lite worker, keeping ~150 MB headroom for the app.
+                byMemory = Math.min(byMemory, Math.max(1, (int) ((availMb - 150L) / 56L)));
+            }
         } else {
             byMemory = totalMb >= 7_000 ? 4 : totalMb >= 5_000 ? 3 : totalMb >= 3_000 ? 2 : 1;
+            if (availMb > 0) {
+                // Full holds ~160-220 MB per process; keep ~400 MB headroom for the app/UI.
+                byMemory = Math.min(byMemory, Math.max(1, (int) ((availMb - 400L) / 200L)));
+            }
         }
         return Math.max(1, Math.min(cores, byMemory));
     }

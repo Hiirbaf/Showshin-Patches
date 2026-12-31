@@ -10,6 +10,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.HttpURLConnection;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -106,7 +107,7 @@ final class CloudEval {
                     }
                     Engine.Result eval = getCached(fen, lines);
                     if (eval == null) {
-                        eval = query(fen, lines);
+                        eval = query(fen, lines, stop);
                         if (eval == null) {
                             done.set(true);
                             break;
@@ -256,13 +257,26 @@ final class CloudEval {
         return fens.length;
     }
 
+    /** Normalizes FEN to its first 4 fields (placement, side, castling, ep) so transpositions hit cache. */
+    private static String normalizeFenKey(String fen) {
+        int spaces = 0, len = fen.length();
+        for (int i = 0; i < len; i++) {
+            if (fen.charAt(i) == ' ') {
+                spaces++;
+                if (spaces == 4) return fen.substring(0, i);
+            }
+        }
+        return fen;
+    }
+
     private static Engine.Result getCached(String fen, int lines) {
+        String base = normalizeFenKey(fen);
         synchronized (CACHE) {
-            Engine.Result exact = CACHE.get(fen + "|" + lines);
+            Engine.Result exact = CACHE.get(base + "|" + lines);
             if (exact != null) return exact;
             // A cached multi-line eval (e.g. 2 lines) also satisfies a 1-line request.
             if (lines == 1) {
-                Engine.Result two = CACHE.get(fen + "|2");
+                Engine.Result two = CACHE.get(base + "|2");
                 if (two != null) return two;
             }
             return null;
@@ -270,12 +284,13 @@ final class CloudEval {
     }
 
     private static void putCached(String fen, int lines, Engine.Result result) {
+        String base = normalizeFenKey(fen);
         synchronized (CACHE) {
-            CACHE.put(fen + "|" + lines, result);
+            CACHE.put(base + "|" + lines, result);
         }
     }
 
-    private static Engine.Result query(String fen, int lines) {
+    private static Engine.Result query(String fen, int lines, AtomicBoolean stop) {
         if (System.currentTimeMillis() < blockedUntil) return null;
         HttpURLConnection connection = null;
         try {
@@ -298,8 +313,12 @@ final class CloudEval {
                 for (int n; (n = in.read(buf)) != -1; ) out.write(buf, 0, n);
                 return parse(out.toString("UTF-8"), fen, lines);
             }
-        } catch (Throwable ignored) {
-            Network.invalidateHost("lichess.org");
+        } catch (Throwable error) {
+            if ((stop == null || !stop.get())
+                && !(error instanceof InterruptedIOException)
+                && !Thread.currentThread().isInterrupted()) {
+                Network.invalidateHost("lichess.org");
+            }
             return null;
         } finally {
             if (connection != null) connection.disconnect();

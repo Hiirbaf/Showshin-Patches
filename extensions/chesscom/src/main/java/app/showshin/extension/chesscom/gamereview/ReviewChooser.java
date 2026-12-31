@@ -124,7 +124,7 @@ public final class ReviewChooser {
 
         GameReview.Mode[] modes = modes();
         if (modes.length == 0) return false;
-        if (GameReview.liteEngine() && GameReview.sourceEnabled(GameReview.Mode.STOCKFISH)) {
+        if (GameReview.sourceEnabled(GameReview.Mode.STOCKFISH)) {
             FishnetSearch.prewarmLocal(activity);
             OpeningBook.prewarm();
         }

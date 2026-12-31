@@ -1,3 +1,17 @@
+# [1.26.3](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.26.3) (2027-01-01)
+
+### Highlights
+
+* **Crash fixes for Local Stockfish Game Review on some devices:**
+  * **Memory/LMK safety:** live-analysis Stockfish is released before review starts and on `onTrimMemory`; worker count now respects free RAM/low-memory state (with headroom for both Lite and Full), Full warm pool is capped at 1, and prewarm drains stale engines before starting a new pool.
+  * **Safer Game Review bridge:** hardened app move-converter discovery so castling/unrecognized moves can't trigger the app's coroutine `NullPointerException`, and moved reflection setup inside the error handler so version mismatches show the review error state instead of crashing.
+  * **Concurrency fixes:** split `confirmBrilliants` and `probeTricky` into two serialized passes (removes data race), and fixed worker early-exit so post-pass latches always release (prevents deadlock/hang).
+  * **Null-safe defaults:** `defaultEngines(null)` and trim callback registration no longer crash on missing context.
+* **Local Stockfish review optimizations merged:**
+  * Work-stealing recovery when a worker dies mid-chunk, deferred 0 ms forced-move resolution at chunk boundaries, decided-position node scaling, irreversible-history truncation, Full Deep/Maximum 32/64 MB Hash tiers, CloudEval 4-field cache keys, and larger Lite pool up to 7 workers on high-RAM 8-core phones.
+* **Conditional Moves promo tooltip:** hidden on the daily game page while keeping the Conditional Moves feature itself intact.
+* **Found a crash anyway?** Please open an issue with the exact steps to reproduce and your device model/Android version (and device ID if available).
+
 # [1.26.2](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.26.2) (2026-12-31)
 
 ### Highlights
