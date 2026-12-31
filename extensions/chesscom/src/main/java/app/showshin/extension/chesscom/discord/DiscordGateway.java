@@ -2,6 +2,7 @@ package app.showshin.extension.chesscom.discord;
 
 import android.content.Context;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.concurrent.ExecutorService;
@@ -45,6 +46,17 @@ final class DiscordGateway {
         this.context = context;
     }
 
+    private volatile boolean clearOnExit;
+
+    private static JSONObject emptyPresence() throws Exception {
+        JSONObject p = new JSONObject();
+        p.put("activities", new JSONArray());
+        p.put("afk", false);
+        p.put("since", JSONObject.NULL);
+        p.put("status", DiscordSettings.status());
+        return p;
+    }
+
     boolean isRunning() {
         Thread current = thread;
         return running && current != null && current.isAlive();
@@ -66,6 +78,7 @@ final class DiscordGateway {
     void start() {
         if (running) return;
         refused = false;
+        clearOnExit = false;
         running = true;
         thread = new Thread(this::loop, "MorpheDiscordGateway");
         thread.setDaemon(true);
@@ -74,11 +87,9 @@ final class DiscordGateway {
 
     /** Closing the session is what removes the activity from the Discord profile. */
     void stop() {
+        clearOnExit = ready;
         running = false;
-        ready = false;
         state = "Not connected";
-        DiscordWebSocket current = socket;
-        if (current != null) SENDER.execute(current::close);
     }
 
     void sendPresence(JSONObject desired) {
@@ -180,6 +191,12 @@ final class DiscordGateway {
                 }
             }
         } finally {
+            if (clearOnExit && ready) {
+                try {
+                    ws.sendText(presenceFrame(emptyPresence()));
+                } catch (Throwable ignored) {
+                }
+            }
             ready = false;
             socket = null;
             ws.close();
