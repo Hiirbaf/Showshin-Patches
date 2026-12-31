@@ -32,6 +32,14 @@ public final class DiscordPresence {
         send();
     };
 
+    private static final long BACKGROUND_DELAY_MS = 30_000;
+    private static int started;
+    private static final Runnable BACKGROUND = DiscordPresence::onAppBackgrounded;
+
+    public static void onAppBackgrounded() {
+        stop();
+    }
+
     private static Application application;
     private static DiscordGateway gateway;
     private static String details = "";
@@ -45,6 +53,23 @@ public final class DiscordPresence {
     public static void install(Application app) {
         if (application != null || app == null) return;
         application = app;
+        app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityStarted(Activity a) {
+                started++;
+                MAIN.removeCallbacks(BACKGROUND);
+            }
+            @Override public void onActivityStopped(Activity a) {
+                if (--started <= 0) {
+                    started = 0;
+                    MAIN.postDelayed(BACKGROUND, BACKGROUND_DELAY_MS);
+                }
+            }
+            @Override public void onActivityCreated(Activity a, android.os.Bundle b) {}
+            @Override public void onActivityResumed(Activity a) {}
+            @Override public void onActivityPaused(Activity a) {}
+            @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) {}
+            @Override public void onActivityDestroyed(Activity a) {}
+        });
         sessionStart = System.currentTimeMillis();
         try {
             refresh();
