@@ -1,3 +1,16 @@
+# [1.26.2](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.26.2) (2026-12-31)
+
+### Highlights
+
+* **Faster & More Accurate Local Stockfish Game Review (Full & Lite):**
+  * **Two-stage `MultiPV=1` + hot-TT `searchmoves` probing (`FishnetSearch`, `LocalAnalysisFlow`, `San`):** searches Pass 1 at `MultiPV=1` (`4/7` node budget) for `+0.75–1.0 ply` deeper analysis, then immediately probes the exact 2nd-best move on the hot transposition table (`searchmoves` excluding the best move, `B/8` nodes) only for genuine `Great`/`Brilliant`/`Tricky` candidates — delivering **`1.34×–1.46×` faster offline CPU reviews** on both Stockfish 19 Full and Lite while improving evaluation accuracy against a 1.5M-node Oracle (`EP_RMSE -15.5%` on Lite, `-5.6%` on Full).
+  * **Monotone Bound Tightening (`Engine`):** when a node-capped search stops mid-fail-high or fail-low at a deeper ply (`lowerbound`/`upperbound`), clamps the evaluation monotonically toward the proven deeper bound at zero runtime cost.
+  * **Smarter `Brilliant (!!)` confirmation (`LocalAnalysisFlow`):** filters non-unique sacrifices cheaply (`B/8`) on the hot TT before Pass 2, confirms surviving candidates at `350k MultiPV=1` + `50k` hot-TT 2nd-line probe, and exits early after `rBefore` when disqualified.
+  * **Zero-risk infrastructure & startup wins:**
+    * **Persistent `CloudEval` disk cache + 3-way HTTP pipelining:** caches up to 512 Lichess Cloud Eval entries on disk (`morphe_cloudeval_v1.json`) for instant `0 ms` opening hits across app restarts.
+    * **`ReviewChooser` pre-warming:** pre-warms up to 2 `Stockfish Lite` workers and the offline `OpeningBook` in the background while choosing a reviewer (cancels automatically if review starts immediately).
+    * **Forced mate-ladder skips, `LOCAL_MAX_CHUNK = 8`, `32 MB` Hash on Lite Deep/Maximum, `UciOutput` reader-thread noise filtering, smooth progress cap, and `sharedSnapshot[0]` post-pass fix.**
+
 # [1.26.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.26.1) (2026-12-30)
 
 ### Highlights
