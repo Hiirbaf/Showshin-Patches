@@ -211,7 +211,7 @@ public final class DiscordPresence {
 
                 String profile = "https://www.chess.com/member/" + user;
                 String challenge = "https://www.chess.com/play/online/new?opponent=" + user;
-                activity.put("buttons", new JSONArray().put("View profile").put("Challenge"));
+                activity.put("buttons", new JSONArray().put("View Profile").put("Challenge"));
                 activity.put("metadata", new JSONObject().put("button_urls",
                     new JSONArray().put(profile).put(challenge)));
             }
