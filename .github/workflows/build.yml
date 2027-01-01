@@ -2,7 +2,7 @@ name: Build patches
 
 on:
   push:
-    branches: [Dov]
+    branches: [Ds]
   workflow_dispatch:
 
 permissions:
