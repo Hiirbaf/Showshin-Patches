@@ -14,6 +14,7 @@ import java.util.Locale;
 
 import app.showshin.extension.chesscom.Features;
 import app.showshin.extension.chesscom.Utils;
+import app.showshin.extension.chesscom.settings.Strings;
 
 /**
  * What the rest of the app talks to: starts and stops the Discord session and names the screen that
@@ -192,7 +193,7 @@ public final class DiscordPresence {
             JSONObject activity = new JSONObject();
             activity.put("name", DiscordApp.NAME);
             activity.put("type", 0);
-            if (!details.isEmpty()) activity.put("details", details);
+            if (!details.isEmpty()) activity.put("details", Strings.t(details));
             activity.put("application_id", DiscordApp.clientId(application));
             if (sessionStart > 0) {
                 JSONObject timestamps = new JSONObject();
@@ -211,7 +212,9 @@ public final class DiscordPresence {
 
                 String profile = "https://www.chess.com/member/" + user;
                 String challenge = "https://www.chess.com/play/online/new?opponent=" + user;
-                activity.put("buttons", new JSONArray().put("View Profile").put("Challenge"));
+                activity.put("buttons", new JSONArray()
+                             .put(Strings.t("View Profile"))
+                             .put(Strings.t("Challenge")));
                 activity.put("metadata", new JSONObject().put("button_urls",
                     new JSONArray().put(profile).put(challenge)));
             }
