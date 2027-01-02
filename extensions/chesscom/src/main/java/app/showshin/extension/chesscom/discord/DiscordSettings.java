@@ -40,6 +40,15 @@ public final class DiscordSettings {
         return user.matches("[A-Za-z0-9_-]{3,25}") ? user : "";
     }
 
+    public static boolean showOpponent() {
+        return !"0".equals(get("show_opponent", "1"));
+    }
+
+    public static void setShowOpponent(boolean on) {
+        put("show_opponent", on ? "1" : "0");
+        DiscordPresence.refresh();
+    }
+
     public static void setChessComUser(String user) {
         put(CHESS_USER, user == null ? "" : user.trim());
         DiscordPresence.refresh();
