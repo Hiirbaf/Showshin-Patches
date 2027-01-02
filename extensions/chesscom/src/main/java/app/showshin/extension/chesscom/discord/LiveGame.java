@@ -18,8 +18,9 @@ public final class LiveGame {
     }
 
     static void clear() {
-        if (line.isEmpty()) return;
+        if (line.isEmpty() && watchUrl.isEmpty()) return;
         line = "";
+        watchUrl = "";
         DiscordPresence.onGameChanged();
     }
 
@@ -48,12 +49,17 @@ public final class LiveGame {
             String mode = modeFor(seconds(lambda));
             if (!mode.isEmpty()) text = text + " • " + mode;
 
-            if (text.equals(line)) return;
+            String id = gameId(lambda);
+            String url = "";
+            if (!id.isEmpty()) {
+                url = "https://www.chess.com/game/" + id;
+                if (!me.isEmpty() && (topMine || bottomMine)) url += "?username=" + me;
+            }
+
+            if (text.equals(line) && url.equals(watchUrl)) return;
             line = text;
+            watchUrl = url;
             DiscordPresence.onGameChanged();
-        } catch (Throwable failure) {
-            Utils.logError("Discord could not read the game", failure);
-        }
     }
 
     private static String modeFor(long seconds) {
@@ -63,28 +69,45 @@ public final class LiveGame {
         return "Rapid";
     }
 
+    private static Object setup(Object lambda) throws Exception {
+        Object vm = field(lambda, "this$0");
+        if (setupField == null) {
+            for (Field f : vm.getClass().getDeclaredFields()) {
+                try {
+                    f.getType().getMethod("getGameTime");
+                } catch (NoSuchMethodException skip) {
+                    continue;
+                }
+                f.setAccessible(true);
+                setupField = f;
+                break;
+            }
+        }
+        return setupField == null ? null : setupField.get(vm);
+    }
+
     private static long seconds(Object lambda) {
         try {
-            Object vm = field(lambda, "this$0");
-            if (setupField == null) {
-                for (Field f : vm.getClass().getDeclaredFields()) {
-                    try {
-                        f.getType().getMethod("getGameTime");
-                    } catch (NoSuchMethodException skip) {
-                        continue;
-                    }
-                    f.setAccessible(true);
-                    setupField = f;
-                    break;
-                }
-            }
-            if (setupField == null) return 0;
-            Object setup = setupField.get(vm);
-            Object time = setup.getClass().getMethod("getGameTime").invoke(setup);
-            Object secs = time.getClass().getMethod("getSecPerGame").invoke(time);
+            Object setup = setup(lambda);
+            if (setup == null) return 0;
+            Object time = call(setup, "getGameTime");
+            Object secs = time == null ? null : call(time, "getSecPerGame");
             return secs instanceof Number ? ((Number) secs).longValue() : 0;
         } catch (Throwable ignored) {
             return 0;
+        }
+    }
+
+    private static String gameId(Object lambda) {
+        try {
+            Object setup = setup(lambda);
+            Object compat = setup == null ? null : call(setup, "getId");
+            if (compat == null) return "";
+            Object id = call(compat, "getId");
+            if (!(id instanceof Number)) id = call(compat, "getLongId");
+            return id instanceof Number ? String.valueOf(((Number) id).longValue()) : "";
+        } catch (Throwable ignored) {
+            return "";
         }
     }
 
@@ -110,10 +133,17 @@ public final class LiveGame {
     private static Object call(Object owner, String name) {
         try {
             Method m = owner.getClass().getMethod(name);
+            m.setAccessible(true);
             return m.invoke(owner);
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static volatile String watchUrl = "";
+
+    static String watchUrl() {
+        return DiscordSettings.showOpponent() ? watchUrl : "";
     }
 
     private static String text(Object owner, String name) {
