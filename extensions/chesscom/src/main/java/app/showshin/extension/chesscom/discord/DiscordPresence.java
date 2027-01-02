@@ -41,6 +41,10 @@ public final class DiscordPresence {
         stop();
     }
 
+    static void onGameChanged() {
+        MAIN.post(DiscordPresence::send);
+    }
+
     private static Application application;
     private static DiscordGateway gateway;
     private static String details = "";
@@ -89,6 +93,7 @@ public final class DiscordPresence {
             return;
         }
         details = detailsFor(activity.getClass().getName());
+        if (!"Playing a game".equals(details)) LiveGame.clear();
         send();
     }
 
@@ -193,7 +198,12 @@ public final class DiscordPresence {
             JSONObject activity = new JSONObject();
             activity.put("name", DiscordApp.NAME);
             activity.put("type", 0);
-            if (!details.isEmpty()) activity.put("details", Strings.t(details));
+            String game = LiveGame.line();
+            if (!game.isEmpty()) {
+                activity.put("details", game);
+            } else if (!details.isEmpty()) {
+                activity.put("details", Strings.t(details));
+            }
             activity.put("application_id", DiscordApp.clientId(application));
             if (sessionStart > 0) {
                 JSONObject timestamps = new JSONObject();

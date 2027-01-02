@@ -1,5 +1,6 @@
 package app.showshin.patches.chesscom.discord
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.document
@@ -103,6 +104,24 @@ private val discordRedirectResourcePatch = patch(
     }
 }
 
+private const val LIVE_GAME = "${Constants.EXTENSION_PACKAGE}/discord/LiveGame;"
+private const val PLAYERS_LAMBDA = "Lcom/chess/realchess/ui/game/RealGameViewModel\$playersV6\$1;"
+
+private val discordGamePatch = bytecodePatch(
+    description = "Reads the players of a live game, for the Discord activity.",
+) {
+    execute {
+        // Another chess.com version may rename it: the activity then simply has no opponent line.
+        if (classDefByOrNull { it.type == PLAYERS_LAMBDA } == null) return@execute
+
+        mutableClassDefBy(PLAYERS_LAMBDA).methods.single {
+            it.name == "invokeSuspend" && it.parameterTypes.size == 1
+        }.addInstructions(
+            0,
+            "invoke-static/range { p0 .. p0 }, $LIVE_GAME->onPlayers(Ljava/lang/Object;)V",
+        )
+    }
+}
 /**
  * Discord Rich Presence: the activity comes from the phone alone. Discord's own OAuth page connects
  * the account in the browser, and the extension keeps a gateway session with the token it gets.
@@ -120,7 +139,7 @@ val discordRpcPatch = bytecodePatch(
 ) {
     compatibleWith(Constants.COMPATIBILITY)
 
-    dependsOn(settingsPatch, discordRedirectResourcePatch)
+    dependsOn(settingsPatch, discordRedirectResourcePatch, discordGamePatch)
 
     execute {
         markFeaturePatched("discordPatched")
