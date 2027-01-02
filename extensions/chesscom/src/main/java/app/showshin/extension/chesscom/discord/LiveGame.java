@@ -41,12 +41,12 @@ public final class LiveGame {
                 Object rival = topMine ? users[1] : users[0];
                 String name = topMine ? bottomName : topName;
                 int rating = number(rival, "getRating");
-                text = "vs " + name + (rating > 0 ? " (" + rating + ")" : "");
+                text = "Playing vs " + name + (rating > 0 ? " (" + rating + ")" : "");
             } else {
                 text = "Watching " + topName + " vs " + bottomName;
             }
             String mode = modeFor(seconds(lambda));
-            if (!mode.isEmpty()) text = mode + " · " + text;
+            if (!mode.isEmpty()) text = text + " • " + mode;
 
             if (text.equals(line)) return;
             line = text;
