@@ -2,7 +2,11 @@ package app.showshin.extension.chesscom.discord;
 
 import android.content.Context;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import app.showshin.extension.chesscom.Utils;
 
@@ -19,6 +23,12 @@ final class DiscordGateway {
     /** Codes that mean "this token will never work", not "try again". */
     private static final int[] FINAL_CODES = {4004, 4010, 4011, 4012, 4013, 4014};
 
+    private static final ExecutorService SENDER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "MorpheDiscordSend");
+        t.setDaemon(true);
+        return t;
+    });
+
     private final Context context;
     private volatile boolean running;
     private volatile boolean ready;
@@ -26,12 +36,25 @@ final class DiscordGateway {
     private volatile String userName = "";
     private volatile JSONObject presence;
     private volatile DiscordWebSocket socket;
+    private volatile boolean refused;
+    boolean refused() { return refused; }
     private Thread thread;
     /** How long to wait before the next attempt; a session that reaches READY starts it over. */
     private long backoff = 2_000;
 
     DiscordGateway(Context context) {
         this.context = context;
+    }
+
+    private volatile boolean clearOnExit;
+
+    private static JSONObject emptyPresence() throws Exception {
+        JSONObject p = new JSONObject();
+        p.put("activities", new JSONArray());
+        p.put("afk", false);
+        p.put("since", JSONObject.NULL);
+        p.put("status", DiscordSettings.status());
+        return p;
     }
 
     boolean isRunning() {
@@ -54,6 +77,8 @@ final class DiscordGateway {
 
     void start() {
         if (running) return;
+        refused = false;
+        clearOnExit = false;
         running = true;
         thread = new Thread(this::loop, "MorpheDiscordGateway");
         thread.setDaemon(true);
@@ -62,22 +87,22 @@ final class DiscordGateway {
 
     /** Closing the session is what removes the activity from the Discord profile. */
     void stop() {
+        clearOnExit = ready;
         running = false;
-        ready = false;
         state = "Not connected";
-        DiscordWebSocket current = socket;
-        if (current != null) current.close();
     }
 
     void sendPresence(JSONObject desired) {
         presence = desired;
         DiscordWebSocket current = socket;
         if (!ready || current == null) return;
-        try {
-            current.sendText(presenceFrame(desired));
-        } catch (Throwable failure) {
-            Utils.log("Discord presence was not sent: " + failure);
-        }
+        SENDER.execute(() -> {
+            try {
+                current.sendText(presenceFrame(desired));
+            } catch (Throwable failure) {
+                Utils.log("Discord presence was not sent: " + failure);
+            }
+        });
     }
 
     private void loop() {
@@ -97,6 +122,7 @@ final class DiscordGateway {
                 } catch (Fatal fatal) {
                     Utils.log("Discord: " + fatal.getMessage());
                     state = "Not connected";
+                    refused = true;
                     break;
                 } catch (Throwable failure) {
                     Utils.log("Discord gateway: " + failure);
@@ -120,6 +146,7 @@ final class DiscordGateway {
         state = "Connecting";
         long interval = 0;
         long nextBeat = 0;
+        boolean acked = true;
         try {
             while (running) {
                 String text;
@@ -139,7 +166,10 @@ final class DiscordGateway {
                         nextBeat = now + interval;
                         identify(ws, access);
                     } else if (op == 1) {
+                        acked = false;
                         heartbeat(ws);
+                    } else if (op == 11) {
+                        acked = true;
                     } else if (op == 7 || op == 9) {
                         // Discord asks for a fresh session; HELLO comes again on the next one.
                         return;
@@ -154,11 +184,19 @@ final class DiscordGateway {
                     }
                 }
                 if (interval > 0 && now >= nextBeat) {
+                    if (!acked) return;
+                    acked = false;
                     heartbeat(ws);
                     nextBeat = now + interval;
                 }
             }
         } finally {
+            if (clearOnExit && ready) {
+                try {
+                    ws.sendText(presenceFrame(emptyPresence()));
+                } catch (Throwable ignored) {
+                }
+            }
             ready = false;
             socket = null;
             ws.close();
