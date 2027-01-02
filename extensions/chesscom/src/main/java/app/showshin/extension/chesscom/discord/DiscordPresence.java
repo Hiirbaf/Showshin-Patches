@@ -222,11 +222,14 @@ public final class DiscordPresence {
 
                 String profile = "https://www.chess.com/member/" + user;
                 String challenge = "https://www.chess.com/play/online/new?opponent=" + user;
+                String watch = LiveGame.watchUrl();
+                String secondLabel = watch.isEmpty() ? "Challenge" : "Watch";
+                String secondUrl = watch.isEmpty() ? challenge : watch;
                 activity.put("buttons", new JSONArray()
                              .put(Strings.t("View Profile"))
-                             .put(Strings.t("Challenge")));
+                             .put(Strings.t(secondLabel)));
                 activity.put("metadata", new JSONObject().put("button_urls",
-                    new JSONArray().put(profile).put(challenge)));
+                    new JSONArray().put(profile).put(secondUrl)));
             }
             JSONArray activities = new JSONArray();
             activities.put(activity);
